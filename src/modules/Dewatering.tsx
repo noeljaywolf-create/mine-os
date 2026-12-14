@@ -24,6 +24,7 @@ import { useMineStore as useStore } from '../store/mineStore';
 import { formatDurationHours, formatFlow, formatLevel, formatTimestamp, formatVolume } from '../domain/units';
 import type { PumpMode } from '../domain/types';
 import { HydraulicAnalyser } from '../components/HydraulicAnalyser';
+import { NoDataState } from '../components/NoDataState';
 import { EngineeringBasis } from '../components/EngineeringBasis';
 import { forecastBasis } from '../simulation/analysisEvidence';
 
@@ -37,17 +38,25 @@ export function Dewatering() {
   const setPumpMode = useStore((s) => s.setPumpMode);
   const selectAsset = useStore((s) => s.selectAsset);
   const selectedSump = useStore((s) => s.selection.sumpId);
-  const [sumpId, setSumpId] = useState(selectedSump ?? mine.sumps[0].id);
+  const [sumpId, setSumpId] = useState(selectedSump ?? mine.sumps[0]?.id ?? '');
 
   useEffect(() => {
     if (selectedSump) setSumpId(selectedSump);
   }, [selectedSump]);
 
-  const sump = mine.sumps.find((item) => item.id === sumpId)!;
-  const state = world.sumps[sumpId];
-  const forecast = forecasts[sumpId];
-  const pumps = mine.pumps.filter((pump) => pump.sumpId === sumpId);
-  const sensors = mine.sensors.filter((sensor) => sensor.assetId === sumpId || pumps.some((pump) => pump.id === sensor.assetId));
+  const sump = mine.sumps.find((item) => item.id === sumpId) ?? mine.sumps[0];
+  const state = sump ? world.sumps[sump.id] : undefined;
+  const forecast = sump ? forecasts[sump.id] : undefined;
+  if (!sump || !state || !forecast) {
+    return (
+      <div>
+        <ModuleHeader module={MODULE_BY_ID.dewatering}><span className="text-2xs text-ink-300">No dewatering data loaded</span></ModuleHeader>
+        <NoDataState title="No dewatering data loaded" detail="This view needs at least one sump with pump and forecast data. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle, or connect a live gateway, then return here. No water level or forecast is inferred from absent equipment." />
+      </div>
+    );
+  }
+  const pumps = mine.pumps.filter((pump) => pump.sumpId === sump.id);
+  const sensors = mine.sensors.filter((sensor) => sensor.assetId === sump.id || pumps.some((pump) => pump.id === sensor.assetId));
   const available = pumps.reduce((sum, pump) => sum + (derived.pumpStates[pump.id]?.availableFlowM3h ?? 0), 0);
   const delivering = pumps.reduce((sum, pump) => sum + (derived.pumpStates[pump.id]?.flowM3h ?? 0), 0);
   const standby = pumps.reduce((sum, pump) => {
@@ -66,7 +75,7 @@ export function Dewatering() {
             <Link to="/app/impact" className="text-[10px] text-ink-400 hover:text-ink-100">production impact →</Link>
             <Link
               to="/app/scenarios"
-              className="inline-flex items-center gap-1 rounded-[2px] border border-signal-cyan/40 bg-signal-cyan/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-cyanBright"
+              className="inline-flex items-center gap-1 rounded-[2px] border border-signal-cyan bg-ink-800 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-cyanBright"
             >
               <ArrowUpRight size={10} /> Branch scenario
             </Link>
@@ -86,13 +95,13 @@ export function Dewatering() {
                 }}
                 className={cx(
                   'flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[10.5px]',
-                  item.id === sumpId
-                    ? 'border-signal-cyan/50 bg-signal-cyan/10 text-ink-50'
+                  item.id === sump.id
+                    ? 'border-signal-cyan bg-ink-800 text-ink-50'
                     : 'border-[color:var(--hairline)] text-ink-400 hover:text-ink-100',
                 )}
               >
                 <span>{item.name}</span>
-                <span className="font-mono text-[9px] text-ink-500">{formatLevel(itemState.levelM)}</span>
+                <span className="font-mono text-[9px] text-ink-300">{itemState ? formatLevel(itemState.levelM) : '—'}</span>
                 {itemForecast?.timeToCriticalHours != null && (
                   <Badge tone={itemForecast.timeToCriticalHours < 6 ? 'red' : 'amber'}>
                     {formatDurationHours(itemForecast.timeToCriticalHours)}
@@ -107,7 +116,7 @@ export function Dewatering() {
         </div>
       </ModuleHeader>
 
-      <div className="my-2"><EngineeringBasis assetId={sumpId} /></div>
+      <div className="my-2"><EngineeringBasis assetId={sump.id} /></div>
 
       <MetricGrid cols={5}>
         <MetricCell>
@@ -213,6 +222,7 @@ export function Dewatering() {
               {pumps.map((pump) => {
                 const pumpState = derived.pumpStates[pump.id];
                 const assetState = derived.assetStates[pump.id];
+                if (!pumpState) return <div key={pump.id} className="px-3 py-2 text-[11.5px] text-ink-300">{pump.name}: state unavailable</div>;
                 return (
                   <div key={pump.id} className="px-3 py-2">
                     <div className="flex items-center gap-1.5">

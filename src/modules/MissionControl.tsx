@@ -93,7 +93,7 @@ export function MissionControl() {
             </Button>
             <Link
               to="/app/dewatering"
-              className="inline-flex items-center gap-1 rounded-[2px] border border-signal-cyan/40 bg-signal-cyan/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-cyanBright hover:bg-signal-cyan/15"
+              className="inline-flex items-center gap-1 rounded-[2px] border border-signal-cyan bg-ink-800 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-cyanBright hover:bg-ink-800"
             >
               <Droplets size={11} /> DeepWater <ArrowRight size={10} />
             </Link>
@@ -118,7 +118,7 @@ export function MissionControl() {
               <div className="text-[11px] text-ink-300"><strong className="text-ink-100">Power → water → production:</strong> power {(powerAvailability * 100).toFixed(0)}%, net balance {formatFlow(netBalance)}, plant {(derived.plantRatio * 100).toFixed(0)}% of design.</div>
               <div className="text-[11px] text-ink-300"><strong className="text-ink-100">Exposure (assumption-dependent):</strong> {formatMoney(exposureValue)} value at risk · {formatTonnes(foregoneTonnes)} t foregone · {formatMoney(analytics.energy.costUSD)} pumping energy cost ({analytics.energy.energyKwh.toFixed(0)} kWh).</div>
             </div>
-            <div className="space-y-1 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/40 p-2 text-2xs">
+            <div className="space-y-1 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 p-2 text-2xs">
               <div className="label-micro mb-1">Trust & provenance</div>
               <KeyValue label="Data source" value={provenance} mono={false} />
               <KeyValue label="Confidence (avg)" value={`${confidencePct}%`} />
@@ -133,7 +133,7 @@ export function MissionControl() {
           <PanelTitle right={<Gauge size={12} className="text-ink-500" />}>Recommended actions (prioritized)</PanelTitle>
           <div className="divide-y divide-[color:var(--hairline)]">
             {actions.map((a, i) => (
-              <Link key={i} to={a.to} className="flex items-start gap-2 px-3 py-2 hover:bg-ink-800/60">
+              <Link key={i} to={a.to} className="flex items-start gap-2 px-3 py-2 hover:bg-ink-800">
                 {a.tone === 'red' ? <AlertTriangle size={13} className="mt-0.5 text-signal-red" /> : a.tone === 'green' ? <CheckCircle2 size={13} className="mt-0.5 text-signal-green" /> : a.tone === 'blue' ? <Clock size={13} className="mt-0.5 text-signal-cyanBright" /> : <ShieldAlert size={13} className="mt-0.5 text-signal-amber" />}
                 <div className="min-w-0">
                   <div className="text-[11px] text-ink-100">{a.label} <ArrowRight size={10} className="inline text-ink-500" /></div>
@@ -200,8 +200,8 @@ export function MissionControl() {
       </MetricGrid>
 
       <div role="group" aria-label="Mission Control sections" className="mt-5 flex flex-wrap gap-2 border-b border-ink-700 pb-3">
-        <button type="button" aria-pressed={workspace === 'overview'} onClick={() => setWorkspace('overview')} className={cx('rounded-md px-4 py-2 text-sm font-medium transition-colors', workspace === 'overview' ? 'bg-signal-cyan/15 text-signal-cyanBright' : 'text-ink-300 hover:bg-ink-800 hover:text-ink-50')}>Overview</button>
-        <button type="button" aria-pressed={workspace === 'controls'} onClick={() => setWorkspace('controls')} className={cx('rounded-md px-4 py-2 text-sm font-medium transition-colors', workspace === 'controls' ? 'bg-signal-cyan/15 text-signal-cyanBright' : 'text-ink-300 hover:bg-ink-800 hover:text-ink-50')}>Pump &amp; generator controls</button>
+        <button type="button" aria-pressed={workspace === 'overview'} onClick={() => setWorkspace('overview')} className={cx('rounded-md px-4 py-2 text-sm font-medium transition-colors', workspace === 'overview' ? 'bg-signal-cyan text-ink-950 font-semibold' : 'text-ink-300 hover:bg-ink-800 hover:text-ink-50')}>Overview</button>
+        <button type="button" aria-pressed={workspace === 'controls'} onClick={() => setWorkspace('controls')} className={cx('rounded-md px-4 py-2 text-sm font-medium transition-colors', workspace === 'controls' ? 'bg-signal-cyan text-ink-950 font-semibold' : 'text-ink-300 hover:bg-ink-800 hover:text-ink-50')}>Pump &amp; generator controls</button>
       </div>
       <div hidden={workspace !== 'controls'}><OperationsDesk /></div>
       <div hidden={workspace !== 'overview'}>
@@ -213,7 +213,7 @@ export function MissionControl() {
             </PanelTitle>
             <div className="grid gap-px bg-[color:var(--hairline)] sm:grid-cols-2">
               {waterRows.map((row) => {
-                const sump = mine.sumps.find((s) => s.id === row.sumpId)!;
+                const sump = mine.sumps.find((s) => s.id === row.sumpId) ?? mine.sumps[0];
                 const forecast = forecasts[row.sumpId];
                 const state = run.world.sumps[row.sumpId];
                 const severity = state?.breach?.severity;
@@ -234,7 +234,7 @@ export function MissionControl() {
                         {formatLevel(row.levelM)}
                       </span>
                       <span className="font-mono text-[9px] text-ink-500">
-                        {row.fillPct.toFixed(0)}% of {sump.capacityM3.toFixed(0)} m³
+                        {row.fillPct.toFixed(0)}% of {(sump?.capacityM3 ?? 0).toFixed(0)} m³
                       </span>
                     </div>
                     <Progress
@@ -290,7 +290,7 @@ export function MissionControl() {
               </thead>
               <tbody>
                 {analytics.zones.map((zone) => (
-                  <tr key={zone.zoneId} className="hover:bg-ink-800/60">
+                  <tr key={zone.zoneId} className="hover:bg-ink-800">
                     <Td>
                       <button onClick={() => selectAsset({ assetId: zone.zoneId })} className="text-left hover:text-signal-cyanBright">
                         {zone.zoneName}
@@ -326,7 +326,7 @@ export function MissionControl() {
                 <button
                   key={incident.id}
                   onClick={() => selectAsset({ incidentId: incident.id })}
-                  className="block w-full px-3 py-2 text-left hover:bg-ink-800/60"
+                  className="block w-full px-3 py-2 text-left hover:bg-ink-800"
                 >
                   <div className="flex items-center gap-1.5">
                     <SeverityBadge severity={incident.severity} />
@@ -355,7 +355,7 @@ export function MissionControl() {
                 <button
                   key={`${cascade.sourceId}-${cascade.targetId}-${cascade.depth}`}
                   onClick={() => selectAsset({ assetId: cascade.targetId })}
-                  className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2 py-1.5 text-left hover:border-ink-500"
+                  className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1.5 text-left hover:border-ink-500"
                 >
                   <div className="flex items-center gap-1 text-[10px] text-ink-300">
                     <span className="truncate">{cascade.path.join(' → ')}</span>
@@ -395,21 +395,21 @@ export function MissionControl() {
           <Panel>
             <PanelTitle>Focus areas (integrated view)</PanelTitle>
             <div className="space-y-2 px-3 py-2.5">
-              <Link to="/app/dewatering" className="flex items-start gap-2 rounded-[2px] border border-signal-cyan/30 bg-signal-cyan/[0.06] px-2 py-2 hover:border-signal-cyan/60">
+              <Link to="/app/dewatering" className="flex items-start gap-2 rounded-[2px] border border-signal-cyan bg-ink-800 px-2 py-2 hover:border-signal-cyan/60">
                 <Droplets size={14} className="mt-0.5 text-signal-cyanBright" />
                 <span>
                   <span className="block text-[11.5px] text-ink-100">Water & dewatering risk</span>
                   <span className="mt-0.5 block text-[9.5px] leading-snug text-ink-400">Levels, inflow/outflow balance, pump capability, forecast horizons.</span>
                 </span>
               </Link>
-              <Link to="/app/energy" className="flex items-start gap-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/40 px-2 py-2 hover:border-ink-500">
+              <Link to="/app/energy" className="flex items-start gap-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-2 hover:border-ink-500">
                 <Zap size={14} className="mt-0.5 text-signal-amber" />
                 <span>
                   <span className="block text-[11.5px] text-ink-100">Power & energy constraints</span>
                   <span className="mt-0.5 block text-[9.5px] leading-snug text-ink-400">Supply availability, demand, and energy/cost context (measured/configured inputs).</span>
                 </span>
               </Link>
-              <Link to="/app/impact" className="flex items-start gap-2 rounded-[2px] border border-signal-amber/30 bg-signal-amber/[0.06] px-2 py-2 hover:border-signal-amber/60">
+              <Link to="/app/impact" className="flex items-start gap-2 rounded-[2px] border border-signal-amber bg-ink-800 px-2 py-2 hover:border-signal-amber/60">
                 <AlertTriangle size={14} className="mt-0.5 text-signal-amber" />
                 <span>
                   <span className="block text-[11.5px] text-ink-100">Production impact & value</span>

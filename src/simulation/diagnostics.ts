@@ -27,6 +27,7 @@ export function investigate(ctx: EngineContext, input: Scenario, world: WorldSta
   const pump = ctx.mine.pumps.find(p => p.id === pumpId);
   if (!pump || !world.pumps[pumpId]) throw new Error(`Investigation requires a registered pump: ${pumpId}`);
   const actual = world.pumps[pumpId]; const sump = world.sumps[pump.sumpId];
+  if (!sump) throw new Error(`Investigation requires a registered sump: ${pump.sumpId}`);
   const base = defaultPipe(pump); const e = scenario.overrides.engineering ?? {};
   const pipe = effectivePipe(ctx.mine, scenario.overrides, pump.sumpId, world.sumps);
   const resistancePatch: Partial<ScenarioOverride> = { engineering: { pipes: { [pump.sumpId]: {
@@ -63,7 +64,7 @@ export function investigate(ctx: EngineContext, input: Scenario, world: WorldSta
   const outage = retained.find(w => (w.feeders[pump.feederId]?.supplyRatio ?? 1) === 0);
   const closure = outage && retained.find(w => w.clock.elapsedSec >= outage.clock.elapsedSec && ctx.mine.zones.some(z =>
     z.governedBySumpIds.includes(pump.sumpId) && w.zones[z.id]?.operatingRatio === 0 &&
-    w.sumps[pump.sumpId].levelM >= z.floorElevationM - ctx.mine.sumps.find(s => s.id === pump.sumpId)!.floorElevationM));
+    (w.sumps[pump.sumpId]?.levelM ?? Number.NEGATIVE_INFINITY) >= z.floorElevationM - (ctx.mine.sumps.find(s => s.id === pump.sumpId)?.floorElevationM ?? 0)));
   const values: Record<Measurement, { observed: number | null; expected: number | null; unit: string; source: string }> = {
     flow: { observed: actual.flowM3h, expected: reference.flowM3h, unit: 'm³/h', source: 'Requested ideal synthetic discharge test; healthy-reference duty on the same supply path.' },
     head: { observed: actual.powered && actual.mode === 'running' && actual.flowM3h > 0 && actual.hydraulic?.status === 'solved' ? actual.hydraulic.headM : null, expected: reference.powered && reference.mode === 'running' && reference.flowM3h > 0 && reference.hydraulic?.status === 'solved' ? reference.hydraulic.headM : null, unit: 'm', source: 'Synthetic running duty-head comparison; unavailable duty stays null. Different operating points, not a constant-flow pressure test.' },
@@ -72,7 +73,7 @@ export function investigate(ctx: EngineContext, input: Scenario, world: WorldSta
     level: { observed: sensor?.lastValue ?? null, expected: sump.levelM, unit: 'm', source: `Reported ${tag?.id ?? 'missing tag'} (${sensor?.freshness ?? 'unavailable'}); independent inspection needed to test accuracy.` },
     'independent-level': { observed: sump.levelM, expected: sump.levelM, unit: 'm', source: 'Explicit ideal independent synthetic inspection; no silent replacement of the primary tag.' },
     inflow: { observed: sump.inflowM3h, expected: sump.outflowM3h, unit: 'm³/h', source: 'Same-interval station inflow minus actual station withdrawal, including explicit transfers; not just selected-pump flow.' },
-    access: { observed: Math.min(1, ...ctx.mine.zones.filter(z => z.governedBySumpIds.includes(pump.sumpId)).map(z => world.zones[z.id].operatingRatio)), expected: 1, unit: 'available fraction', source: 'Current computed access/production policy for zones governed by the selected sump.' },
+    access: { observed: (() => { const ratios = ctx.mine.zones.filter(z => z.governedBySumpIds.includes(pump.sumpId)).map(z => world.zones[z.id]?.operatingRatio).filter((v): v is number => v !== undefined); return ratios.length ? Math.min(1, ...ratios) : null; })(), expected: 1, unit: 'available fraction', source: 'Current computed access/production policy for zones governed by the selected sump.' },
     condition: { observed: actual.condition ?? pump.health, expected: 1, unit: 'characteristic condition fraction', source: 'Requested ideal mechanical inspection of synthetic head-curve condition; not a reliability probability.' },
     suction: { observed: scenario.overrides.pumpOverrides[pumpId]?.suctionK ?? 0, expected: 0, unit: 'loss coefficient K', source: 'Requested synthetic suction inspection; clean-reference added suction loss is zero.' },
     efficiency: { observed: actual.hydraulic?.status === 'solved' ? actual.hydraulic.efficiency : null, expected: reference.hydraulic?.status === 'solved' ? reference.hydraulic.efficiency : null, unit: 'wire-to-water fraction', source: 'Synthetic efficiency test compared with the healthy-reference duty; no independent motor-loss model.' },
@@ -120,7 +121,8 @@ export function investigate(ctx: EngineContext, input: Scenario, world: WorldSta
   ];
   // Flow is corroboration, never unique identification of a mechanical fault.
   for (const id of ['wear', 'suction', 'efficiency', 'speed', 'resistance', 'power'] as const) {
-    const h = defs.find(item => item.id === id)!;
+    const h = defs.find(item => item.id === id);
+    if (!h) continue;
     if (get('flow') && h.evidence.some(item => item.disposition === 'support')) h.evidence.push({ measurement: 'flow', disposition: 'support', detail: 'Observed delivery corroborates the inspected constraint; multiple faults can coexist.' });
   }
   const hypotheses = defs.map(h => {

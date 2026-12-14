@@ -33,10 +33,10 @@ echarts.use([
 ]);
 
 export const CHART_COLORS = {
-  grid: 'rgba(180,195,210,0.22)',
-  axis: '#94A9B9',
-  label: '#BDCADA',
-  text: '#DCE3EA',
+  grid: '#2C3748',
+  axis: '#A8BCCB',
+  label: '#CBD5E1',
+  text: '#F1F4F7',
   blue: '#78AFFF',
   cyan: '#65D6E8',
   cyanBright: '#8AE8F4',
@@ -69,7 +69,7 @@ export function axisStyle() {
 export function tooltipStyle() {
   return {
     backgroundColor: '#0B1220',
-    borderColor: 'rgba(148,163,184,0.26)',
+    borderColor: '#3A4658',
     borderWidth: 1,
     padding: [8, 10] as [number, number],
     textStyle: { color: '#DCE3EA', fontSize: 11 },

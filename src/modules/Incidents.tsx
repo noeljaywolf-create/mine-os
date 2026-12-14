@@ -80,7 +80,7 @@ export function Incidents() {
                 className={cx(
                   'rounded-[2px] border px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em]',
                   filter === option
-                    ? 'border-signal-cyan/50 bg-signal-cyan/10 text-signal-cyanBright'
+                    ? 'border-signal-cyan bg-ink-800 text-signal-cyanBright'
                     : 'border-[color:var(--hairline)] text-ink-400 hover:text-ink-100',
                 )}
               >
@@ -116,8 +116,8 @@ export function Incidents() {
                 key={item.id}
                 onClick={() => selectAsset({ incidentId: item.id, assetId: item.rootAssetId })}
                 className={cx(
-                  'block w-full px-3 py-2 text-left hover:bg-ink-800/60',
-                  item.id === activeId && 'bg-ink-800/80',
+                  'block w-full px-3 py-2 text-left hover:bg-ink-800',
+                  item.id === activeId && 'bg-ink-800',
                 )}
               >
                 <div className="flex items-center gap-1.5">
@@ -204,7 +204,7 @@ export function Incidents() {
                       <EmptyState title="No hypotheses yet" detail="Evidence has not yet been correlated into a causal statement." icon={<AlertTriangle size={16} />} />
                     )}
                     {incident.hypotheses.map((hypothesis) => (
-                      <div key={hypothesis.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 p-2.5">
+                      <div key={hypothesis.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 p-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <p className="text-[11.5px] leading-snug text-ink-100">{hypothesis.statement}</p>
                           <span className="text-[10px] text-ink-400">Unranked hypothesis</span>
@@ -269,7 +269,7 @@ export function Incidents() {
                       <p className="text-2xs text-ink-500">No notes. Notes are attributed to the current simulated persona and role.</p>
                     )}
                     {incidentComments.map((comment) => (
-                      <div key={comment.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2.5 py-2">
+                      <div key={comment.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2.5 py-2">
                         <div className="flex items-center gap-1.5">
                           <span className="text-[10px] text-ink-200">{comment.author}</span>
                           <span className="font-mono text-[8.5px] text-ink-500">{comment.role}</span>

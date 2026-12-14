@@ -54,7 +54,7 @@ export function Decisions() {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<'all' | EngineeringDecision['status']>('all');
   const [selectedId, setSelectedId] = useState<string | null>(decisions[0]?.id ?? null);
-  const [sumpId, setSumpId] = useState(mine.sumps[1]?.id ?? mine.sumps[0].id);
+  const [sumpId, setSumpId] = useState(mine.sumps[1]?.id ?? mine.sumps[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [statement, setStatement] = useState('');
   const [rationale, setRationale] = useState('');
@@ -135,7 +135,7 @@ export function Decisions() {
                 <button
                   key={decision.id}
                   onClick={() => setSelectedId(decision.id)}
-                  className={cx('block w-full px-3 py-2 text-left hover:bg-ink-800/60', decision.id === selected?.id && 'bg-ink-800/80')}
+                  className={cx('block w-full px-3 py-2 text-left hover:bg-ink-800', decision.id === selected?.id && 'bg-ink-800')}
                 >
                   <div className="flex items-center gap-1.5">
                     <Badge tone={STATUS_TONE[decision.status]}>{decision.status}</Badge>
@@ -202,7 +202,7 @@ export function Decisions() {
                   </thead>
                   <tbody>
                     {selected.options.map((option) => (
-                      <tr key={option.id} className={option.selected ? 'bg-signal-green/[0.04]' : undefined}>
+                      <tr key={option.id} className={option.selected ? 'bg-[#12301f]' : undefined}>
                         <Td className="text-[11px] text-ink-100">{option.label}</Td>
                         <Td className="max-w-[240px] text-2xs text-ink-400">{option.summary}</Td>
                         <Td className="max-w-[180px] text-2xs text-ink-500">{option.prerequisites.join(' · ') || '—'}</Td>

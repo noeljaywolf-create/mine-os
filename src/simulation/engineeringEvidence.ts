@@ -80,7 +80,7 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
         { name: 'Heuristic tag quality', value: reported?.confidence ?? 'Unavailable', unit: 'input-quality index, not probability', source: 'sensors.ts declared freshness/link-quality weighting' },
         { name: 'Residual', value: reported?.lastValue != null && expected != null ? reported.lastValue - expected : 'Indeterminate', unit: sensor.unit, source: 'Only calculated when both operands exist' },
         ...(sensorPump ? [
-          { name: 'Pump condition input', value: sensorPump.condition ?? mine.pumps.find(p => p.id === sensor.assetId)!.health, unit: 'fraction', source: 'Canonical synthetic pump condition' },
+          { name: 'Pump condition input', value: sensorPump.condition ?? mine.pumps.find(p => p.id === sensor.assetId)?.health ?? 'Unavailable', unit: 'fraction', source: 'Canonical synthetic pump condition' },
           { name: 'Duty factor input', value: sensorPump.dutyFactor, unit: 'fraction', source: 'Canonical pump duty factor' },
           { name: 'Pump mode input', value: sensorPump.mode, unit: 'state', source: 'Canonical pump mode' },
         ] : [])],
@@ -94,7 +94,7 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
       const overrides = structuredClone(scenario.overrides);
       overrides.engineering = { ...overrides.engineering, pipes: { ...overrides.engineering?.pipes,
         [pump.sumpId]: { ...overrides.engineering?.pipes?.[pump.sumpId], diameterM: baseDiameter * scale } } };
-      return computePumpStates(mine, overrides, world.feeders, world.sumps)[id].flowM3h;
+      return computePumpStates(mine, overrides, world.feeders, world.sumps)[id]?.flowM3h ?? 0;
     });
     return { ...common, title: `${pump.name} operating point`, quantity: 'Delivered flow, total head and power',
       sensitivity: `At displayed storage and electrical allocations, −10%/+10% pipe diameter yields ${variedFlow[0].toFixed(3)} / ${variedFlow[1].toFixed(3)} m³/h. Same solver; not a statistical confidence interval. A zero result may indicate an unavailable/unsupported duty.`,
@@ -135,6 +135,8 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
   const feeder = mine.feeders.find(f => f.id === id);
   if (feeder) {
     const f = world.feeders[id];
+    if (!f) return { ...common, title: 'Insufficient model capability', quantity: id, equation: 'Unsupported', inputs: [],
+      steps: ['No feeder state is available for this asset in the displayed world; no numerical result is inferred.'], validation: 'Unsupported; specialist model required.' };
     return { ...common, title: `${feeder.name} active-power allocation`, quantity: 'Available supply and load allocation',
       equation: 'Ppath,max = Srated × PF × availability; Pallocated ≤ min(Ppath,max, Psource,remaining); ΣPmotor ≤ Pallocated',
       inputs: [{ name: 'Feeder rating', value: feeder.capacityKva, unit: 'kVA', source: 'Synthetic electrical asset definition' },
@@ -150,7 +152,10 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
       limitations: [...common.limitations, 'Priority order is deterministic asset order; reserved nameplate motor budgets conservatively exceed actual calculated demand.'] };
   }
   if (sump) {
-    const s = world.sumps[id]; const l = world.waterLedger;
+    const s = world.sumps[id];
+    if (!s) return { ...common, title: 'Insufficient model capability', quantity: id, equation: 'Unsupported', inputs: [],
+      steps: ['No sump state is available for this asset in the displayed world; no numerical result is inferred.'], validation: 'Unsupported; specialist model required.' };
+    const l = world.waterLedger;
     const geometry = effectiveSump(sump, scenario.overrides);
     return { ...common, title: `${sump.name} conservation and geometry`, quantity: 'Stored water volume and depth',
       sensitivity: `Local fixed-withdrawal sensitivity: ±20% total inflow gives net accumulation ${(s.inflowM3h * 0.8 - s.outflowM3h).toFixed(3)} to ${(s.inflowM3h * 1.2 - s.outflowM3h).toFixed(3)} m³/h. Coupled future thresholds must be read from the canonical forecast, not this local linearisation.`,
@@ -192,6 +197,8 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
   }
   if (zone) {
     const s = world.zones[id];
+    if (!s) return { ...common, title: 'Insufficient model capability', quantity: id, equation: 'Unsupported', inputs: [],
+      steps: ['No zone state is available for this asset in the displayed world; no numerical result is inferred.'], validation: 'Unsupported; specialist model required.' };
     return { ...common, title: `${zone.name} delayed production consequence`, quantity: 'Illustrative deferred production / access restriction',
       equation: 'haccess = zzone − zsump; ΔTdeferred = Qdesign (1 − availability) Δt/3600; bufferNext = buffer + oreProduced − oreProcessed',
        inputs: [{ name: 'Zone throughput', value: s.rateTph, unit: 't/h', source: 'production.ts computed storage/access policy' },

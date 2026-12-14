@@ -260,7 +260,7 @@ export function Telemetry() {
                   const state = derived.sensorStates[sensor.id];
                   const isForced = Boolean(scenario.overrides.sensorOverrides[sensor.id]?.stale);
                   return (
-                    <tr key={sensor.id} className="hover:bg-ink-800/50">
+                    <tr key={sensor.id} className="hover:bg-ink-800">
                       <Td><div className="text-[11px] text-ink-200">{sensor.name}</div><div className="font-mono text-[9px] text-ink-500">{sensor.id}</div></Td>
                       <Td className="font-mono text-[9.5px] text-ink-400">{sensor.assetId}</Td>
                       <Td className="text-2xs text-ink-400">{sensor.kind}</Td>
@@ -328,7 +328,7 @@ export function Telemetry() {
                   {pilot.mode === 'live-gateway' && <Button size="sm" variant="outline" onClick={() => disconnectGateway()}>Disconnect</Button>}
                 </div>
                 {probeResult && (
-                  <div className={cx('mt-1.5 rounded-[2px] border px-2 py-1.5', probeResult.ok ? 'border-signal-green/30 bg-signal-green/5 text-ink-200' : 'border-signal-red/30 bg-signal-red/5 text-ink-200')}>
+                  <div className={cx('mt-1.5 rounded-[2px] border px-2 py-1.5', probeResult.ok ? 'border-signal-green bg-ink-800 text-ink-200' : 'border-signal-red bg-ink-800 text-ink-200')}>
                     <div className="font-mono text-[10px]">{probeResult.ok ? '✓' : '✗'} {probeResult.message}</div>
                     {probeResult.details?.hints?.length ? <ul className="mt-1 list-disc pl-4 text-[10px] text-ink-400">{probeResult.details.hints.map((h: string, i: number) => <li key={i}>{h}</li>)}</ul> : null}
                     {probeResult.details?.sensors?.length ? <div className="mt-1 font-mono text-[9px] text-ink-500">Detected: {probeResult.details.sensors.slice(0,8).map((s:any)=>s.sensorId||s.sourceTag).filter(Boolean).join(', ')}{probeResult.details.sensors.length>8?'…':''}</div> : null}

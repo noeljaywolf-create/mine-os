@@ -49,7 +49,7 @@ export function EvidenceList({
       {items.map((item) => {
         const Icon = ICONS[item.kind] ?? FileText;
         return (
-          <li key={item.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2.5 py-2">
+          <li key={item.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2.5 py-2">
             <div className="flex items-start gap-2">
               <Icon size={13} className="mt-0.5 shrink-0 text-ink-400" />
               <div className="min-w-0 flex-1">
@@ -68,7 +68,7 @@ export function EvidenceList({
                       <button
                         key={ref}
                         onClick={() => onSelectRef(ref)}
-                        className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-800 px-1 py-[1px] font-mono text-[9px] text-ink-300 hover:border-signal-cyan/50 hover:text-ink-100"
+                        className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-800 px-1 py-[1px] font-mono text-[9px] text-ink-300 hover:border-signal-cyan hover:text-ink-100"
                       >
                         {ref}
                       </button>

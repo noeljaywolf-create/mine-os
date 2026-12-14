@@ -35,6 +35,7 @@ import { forecastAllSumps, storageForecastDivergence } from '../simulation/forec
 import { pumpingTotals } from '../simulation/plant';
 import { formatDurationHours, formatFlow, formatLevel, formatMoney, formatPower } from '../domain/units';
 import type { FeederStatus, PumpMode } from '../domain/types';
+import { NoDataState } from '../components/NoDataState';
 
 export function Scenarios() {
   const store = useStore();
@@ -64,11 +65,12 @@ export function Scenarios() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [hypothesis, setHypothesis] = useState('');
-  const [pumpId, setPumpId] = useState(mine.pumps[0].id);
+  const [pumpId, setPumpId] = useState(mine.pumps[0]?.id ?? '');
 
-  const baseline = scenarios.find((item) => item.isBaseline)!;
-  const baselineRun = store.runs[baseline.id];
+  const baseline = scenarios.find((item) => item.isBaseline) ?? scenarios[0];
+  const baselineRun = baseline ? store.runs[baseline.id] ?? Object.values(store.runs)[0] : undefined;
   const baselineForecasts = useMemo(() => {
+    if (!baseline || !baselineRun) return {};
     const baseCtx = {
       mine,
       graph: store.graph,
@@ -80,13 +82,23 @@ export function Scenarios() {
       world: baselineRun.world,
       derived: deriveState(baseCtx, baseline, baselineRun.world),
     });
-  }, [mine, store.graph, store.baseAssumptions, baseline, baselineRun.world]);
+  }, [mine, store.graph, store.baseAssumptions, baseline, baselineRun?.world]);
 
   const editable = !scenario.isBaseline && capabilities.can('scenario.edit-assumptions');
-  const pump = mine.pumps.find((item) => item.id === pumpId)!;
-  const pumpState = derived.pumpStates[pumpId];
-  const pumpOverrideHealth = scenario.overrides.pumpOverrides[pumpId]?.health ?? pump.health;
+  const pump = mine.pumps.find((item) => item.id === pumpId) ?? mine.pumps[0];
+  const pumpState = pump ? derived.pumpStates[pump.id] : undefined;
+  const pumpOverrideHealth = scenario.overrides.pumpOverrides[pump?.id ?? '']?.health ?? pump?.health ?? 1;
   const replayFrame = run.frames[store.replayIndex];
+  const firstSumpId = mine.sumps[0]?.id;
+
+  if (!pump) {
+    return (
+      <div>
+        <ModuleHeader module={MODULE_BY_ID.scenarios}><span className="text-2xs text-ink-300">No scenario equipment loaded</span></ModuleHeader>
+        <NoDataState title="No equipment loaded for scenario editing" detail="Scenario branches need pumps, sumps and feeders to edit. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle, or connect a live gateway, then return here." />
+      </div>
+    );
+  }
 
   const resetForm = () => {
     setName('');
@@ -133,8 +145,8 @@ export function Scenarios() {
                 key={item.id}
                 onClick={() => switchScenario(item.id)}
                 className={cx(
-                  'block w-full px-3 py-2 text-left hover:bg-ink-800/60',
-                  item.id === scenario.id && 'bg-ink-800/80',
+                  'block w-full px-3 py-2 text-left hover:bg-ink-800',
+                  item.id === scenario.id && 'bg-ink-800',
                 )}
               >
                 <div className="flex items-center gap-1.5">
@@ -272,7 +284,7 @@ export function Scenarios() {
               <PanelTitle>Plant interventions</PanelTitle>
               <div className="space-y-2 px-3 py-2.5">
                 <Field label="Machine">
-                  <Select value={pumpId} onChange={(event) => setPumpId(event.target.value)}>
+                  <Select value={pump.id} onChange={(event) => setPumpId(event.target.value)}>
                     {mine.pumps.map((item) => (
                       <option key={item.id} value={item.id}>{item.name}</option>
                     ))}
@@ -285,7 +297,7 @@ export function Scenarios() {
                       size="xs"
                       variant={pumpState?.mode === mode ? 'primary' : 'outline'}
                       disabled={!editable}
-                      onClick={() => setPumpMode(pumpId, mode)}
+                      onClick={() => setPumpMode(pump.id, mode)}
                     >
                       {mode}
                     </Button>
@@ -299,7 +311,7 @@ export function Scenarios() {
                   value={pumpOverrideHealth}
                   disabled={!editable}
                   format={(value) => `${(value * 100).toFixed(0)}%`}
-                  onChange={(value) => setPumpHealth(pumpId, value)}
+                  onChange={(value) => setPumpHealth(pump.id, value)}
                 />
                 <div className="border-t border-[color:var(--hairline)] pt-2">
                   <div className="label-micro mb-1">Feeder state</div>
@@ -346,13 +358,14 @@ export function Scenarios() {
                 {mine.sumps.map((sump) => {
                   const active = forecasts[sump.id];
                   const base = baselineForecasts[sump.id];
+                  if (!active || !base) return null;
                   const deltaLevel = (active.points.at(-1)?.levelM ?? 0) - (base.points.at(-1)?.levelM ?? 0);
                   const deltaHours =
                     active.timeToCriticalHours != null && base.timeToCriticalHours != null
                       ? active.timeToCriticalHours - base.timeToCriticalHours
                       : null;
                   return (
-                    <tr key={sump.id} className="hover:bg-ink-800/50">
+                    <tr key={sump.id} className="hover:bg-ink-800">
                       <Td>{sump.name}</Td>
                       <Td align="right" className="num">{formatLevel(active.points.at(-1)?.levelM ?? 0)}</Td>
                       <Td align="right" className="num text-ink-400">{formatLevel(base.points.at(-1)?.levelM ?? 0)}</Td>
@@ -416,7 +429,7 @@ export function Scenarios() {
                   className="mt-2 w-full accent-[#6fd3e6]"
                 />
                 <div className="mt-1 grid grid-cols-2 gap-2 font-mono text-[9.5px] text-ink-400">
-                  <span>frame level {formatLevel(replayFrame?.world.sumps[mine.sumps[0].id]?.levelM ?? displayWorld.sumps[mine.sumps[0].id]?.levelM ?? 0)}</span>
+                  <span>frame level {formatLevel(firstSumpId ? (replayFrame?.world.sumps[firstSumpId]?.levelM ?? displayWorld.sumps[firstSumpId]?.levelM ?? 0) : 0)}</span>
                   <span className="text-right">frame t+{(replayFrame?.simSec ?? 0).toFixed(0)} s</span>
                 </div>
                 <p className="mt-2 text-2xs leading-relaxed text-ink-500">

@@ -81,7 +81,7 @@ export function LandingPage() {
       <header className="sticky top-0 z-20 border-b border-[color:var(--hairline)] bg-ink-950/85 backdrop-blur">
         <div className="mx-auto flex h-12 max-w-[1180px] items-center gap-4 px-5">
           <Link to="/" className="flex items-center gap-2">
-            <span className="grid h-6 w-6 place-items-center rounded-[2px] border border-signal-cyan/40 bg-signal-cyan/10">
+            <span className="grid h-6 w-6 place-items-center rounded-[2px] border border-signal-cyan bg-ink-800">
               <Layers size={12} className="text-signal-cyanBright" />
             </span>
             <span className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-ink-50">MINE OS</span>
@@ -113,7 +113,7 @@ export function LandingPage() {
           <div className="pointer-events-none absolute -right-32 top-[-120px] h-[420px] w-[420px] rounded-full bg-signal-cyan/[0.07] blur-3xl" />
           <div className="relative mx-auto grid max-w-[1180px] gap-10 px-5 py-16 lg:grid-cols-[1.15fr_0.85fr] lg:py-24">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/60 px-2 py-1">
+              <div className="inline-flex items-center gap-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1">
                 <span className="h-1.5 w-1.5 rounded-full bg-signal-green" />
                 <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-ink-400">
                   Operational intelligence for underground mining
@@ -155,7 +155,7 @@ export function LandingPage() {
             </div>
 
             <div className="relative">
-              <div className="rounded-[3px] border border-[color:var(--hairline)] bg-ink-900/70 p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)]">
+              <div className="rounded-[3px] border border-[color:var(--hairline)] bg-ink-900 p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)]">
                 <div className="flex items-center justify-between border-b border-[color:var(--hairline)] pb-2">
                   <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-500">Mission Control · illustrative</span>
                   <span className="flex items-center gap-1 font-mono text-[8.5px] uppercase tracking-[0.12em] text-signal-green">
@@ -195,7 +195,7 @@ export function LandingPage() {
                     ))}
                   </div>
                 </div>
-                <div className="mt-2 flex items-center gap-2 rounded-[2px] border border-signal-amber/25 bg-signal-amber/[0.06] px-2 py-1.5">
+                <div className="mt-2 flex items-center gap-2 rounded-[2px] border border-signal-amber/25 bg-ink-800 px-2 py-1.5">
                   <ShieldAlert size={12} className="text-signal-amber" />
                   <span className="text-[9px] leading-snug text-ink-300">
                     Forecast confidence reduced: 1 level tag stale. Band widened, not filled.
@@ -223,7 +223,7 @@ export function LandingPage() {
             </div>
             <div className="mt-8 grid gap-3 md:grid-cols-3">
               {FAILURES.map((item) => (
-                <div key={item.title} className="rounded-[3px] border border-[color:var(--hairline)] bg-ink-900/40 p-4">
+                <div key={item.title} className="rounded-[3px] border border-[color:var(--hairline)] bg-ink-900 p-4">
                   <item.icon size={16} className="text-signal-cyan" />
                   <h3 className="mt-3 text-[12.5px] font-medium text-ink-100">{item.title}</h3>
                   <p className="mt-1.5 text-[11px] leading-relaxed text-ink-400">{item.body}</p>
@@ -233,7 +233,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="products" className="border-b border-[color:var(--hairline)] bg-ink-925/40">
+        <section id="products" className="border-b border-[color:var(--hairline)] bg-ink-900">
           <div className="mx-auto max-w-[1180px] px-5 py-14">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -247,7 +247,7 @@ export function LandingPage() {
             </div>
             <div className="mt-7 grid gap-3 lg:grid-cols-2">
               {PRODUCTS.map((product) => (
-                <div key={product.name} className="group rounded-[3px] border border-[color:var(--hairline)] bg-ink-900/60 p-5 transition-colors hover:border-ink-500/60">
+                <div key={product.name} className="group rounded-[3px] border border-[color:var(--hairline)] bg-ink-900 p-5 transition-colors hover:border-ink-500/60">
                   <div className="flex items-center gap-2">
                     <span className="grid h-8 w-8 place-items-center rounded-[2px] border border-signal-cyan/25 bg-signal-cyan/[0.07]">
                       <product.icon size={15} className="text-signal-cyanBright" />
@@ -300,7 +300,7 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section className="border-b border-[color:var(--hairline)] bg-ink-925/40">
+        <section className="border-b border-[color:var(--hairline)] bg-ink-900">
           <div className="mx-auto max-w-[1180px] px-5 py-14">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -359,7 +359,7 @@ export function LandingPage() {
                 ['Role switch is not auth', 'Permissions are demonstrated; identity and audit are not implemented.'],
                 ['No certification', 'No functional-safety, cyber or regulatory certification is claimed.'],
               ].map(([title, body]) => (
-                <div key={title} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-3 py-2.5">
+                <div key={title} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-3 py-2.5">
                   <div className="text-[10.5px] text-ink-200">{title}</div>
                   <p className="mt-0.5 text-[9.5px] leading-relaxed text-ink-500">{body}</p>
                 </div>

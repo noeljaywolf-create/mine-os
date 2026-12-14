@@ -423,9 +423,11 @@ function uid(prefix: string): string {
 }
 
 function toast(state: MineState, kind: ToastKind, title: string, message: string): Toast[] {
+  const run = state.runs[state.activeScenarioId] ?? state.runs[state.scenarios[0]?.id ?? ''] ?? Object.values(state.runs)[0];
+  const atMs = run ? run.world.clock.epochMs + run.world.clock.elapsedSec * 1000 : Date.now();
   return [
     ...state.toasts,
-    { id: uid('toast'), kind, title, message, atMs: state.runs[state.activeScenarioId].world.clock.epochMs + state.runs[state.activeScenarioId].world.clock.elapsedSec * 1000 },
+    { id: uid('toast'), kind, title, message, atMs },
   ].slice(-4);
 }
 
@@ -435,7 +437,8 @@ function logActivity(
   summary: string,
   refs: string[] = [],
 ): MineState['activity'] {
-  const run = state.runs[state.activeScenarioId];
+  const run = state.runs[state.activeScenarioId] ?? state.runs[state.scenarios[0]?.id ?? ''] ?? Object.values(state.runs)[0];
+  if (!run) return state.activity;
   return [
     ...state.activity,
     {
@@ -537,9 +540,11 @@ function evaluateAlertRules(state: MineState, world: WorldState, _nowMs: number)
  */
 function advance(state: MineState, steps: number): Partial<MineState> {
   if (steps <= 0) return {};
-  const scenario = state.scenarios.find((s) => s.id === state.activeScenarioId)!;
+  const scenario = state.scenarios.find((s) => s.id === state.activeScenarioId) ?? state.scenarios[0];
+  if (!scenario) return {};
   const ctx = contextFor(state, scenario);
-  const run = state.runs[state.activeScenarioId];
+  const run = state.runs[state.activeScenarioId] ?? state.runs[scenario.id] ?? Object.values(state.runs)[0];
+  if (!run) return {};
 
   let world = run.world;
   const telemetry: Record<SensorId, TelemetryPoint[]> = { ...run.telemetry };
@@ -712,8 +717,8 @@ export const useMineStore = create<MineState>((set, get) => {
   return {
     ...initialState,
 
-    getRun: () => get().runs[get().activeScenarioId],
-    getScenario: (id) => get().scenarios.find((s) => s.id === (id ?? get().activeScenarioId))!,
+    getRun: () => get().runs[get().activeScenarioId] ?? get().runs[get().scenarios[0]?.id ?? ''] ?? Object.values(get().runs)[0]!,
+    getScenario: (id) => get().scenarios.find((s) => s.id === (id ?? get().activeScenarioId)) ?? get().scenarios.find((s) => s.isBaseline) ?? get().scenarios[0]!,
     getAssumptions: () => {
       const state = get();
       return mergeAssumptions(state.baseAssumptions, state.getScenario().overrides.assumptions);
@@ -755,6 +760,7 @@ export const useMineStore = create<MineState>((set, get) => {
         set({
           mine, graph, baseAssumptions, demoEpochMs: startMs, scenarios, activeScenarioId: baseline.id, runs,
           running: false, replayActive: false, replayIndex: 0,
+          selection: { assetId: null, incidentId: null, sumpId: null },
           pilot: { mode: 'pilot-replay' as const, dataset, replayAtMs: startMs, replayEndMs: endMs, lastError: null, gatewayUrl: null, liveObservations: null },
           activity: [...get().activity, { id: uid('act'), atMs: Date.now(), atSimSec: 0, actor: get().actorName, role: roleName(get().role), kind: 'scenario' as const, summary: `Loaded pilot dataset: ${dataset.config.site.name} (${dataset.samples.length} samples)`, refs: [baseline.id] }].slice(-300),
           toasts: [...get().toasts, { id: uid('toast'), kind: 'success' as const, title: 'Pilot dataset loaded', message: `${dataset.config.site.name}: ${dataset.samples.length} samples, ${dataset.config.sensors.length} mapped sensors.`, atMs: Date.now() }].slice(-4),
@@ -777,6 +783,7 @@ export const useMineStore = create<MineState>((set, get) => {
         replayActive: false,
         replayIndex: 0,
         advanceTask: null,
+        selection: { assetId: null, incidentId: null, sumpId: null },
         toasts: [...get().toasts, { id: uid('toast'), kind: 'info' as const, title: demoEnabled ? 'Synthetic demo restored' : 'Demo data removed', message: demoEnabled ? 'Returned to synthetic demo data.' : 'Synthetic/demo data cleared. Enable demo data or load a pilot/live source.', atMs: Date.now() }].slice(-4),
         activity: [...get().activity, { id: uid('act'), atMs: Date.now(), atSimSec: 0, actor: get().actorName, role: roleName(get().role), kind: 'scenario' as const, summary: demoEnabled ? 'Returned to synthetic demo data.' : 'Cleared synthetic/demo data (empty state).', refs: [core.activeScenarioId] }].slice(-300),
       });
@@ -850,7 +857,7 @@ export const useMineStore = create<MineState>((set, get) => {
           try { if (gatewayAdapter) apply(await gatewayAdapter.getSamples(get().mine.sensors.map(s=>s.id))); }
           catch (e) { const msg = e instanceof Error ? e.message : String(e); set(s => ({ pilot: { ...s.pilot, lastError: msg } })); }
         }, 5000);
-        set(s => ({ pilot: { ...s.pilot, mode: 'live-gateway' as const, gatewayUrl: url, lastError: null, liveObservations: s.pilot.liveObservations } }));
+        set(s => ({ pilot: { ...s.pilot, mode: 'live-gateway' as const, gatewayUrl: url, lastError: null, liveObservations: s.pilot.liveObservations }, ...(config ? { selection: { assetId: null, incidentId: null, sumpId: null } } : {}) }));
         return { ok: true, message: `Connected to gateway ${url}${probe.sensors?.length ? ` Â· ${probe.sensors.length} sensors detected` : ''}` };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -872,7 +879,7 @@ export const useMineStore = create<MineState>((set, get) => {
       }
       // Demo disabled and no dataset: go to empty (no fake data)
       const core = buildEmptyCore();
-      set({ ...core, running: false, replayActive: false, replayIndex: 0, advanceTask: null });
+      set({ ...core, running: false, replayActive: false, replayIndex: 0, advanceTask: null, selection: { assetId: null, incidentId: null, sumpId: null } });
       return { ok: true, message: 'Gateway disconnected. No demo data enabled.' };
     },
 

@@ -115,7 +115,7 @@ export function Analytics() {
             </thead>
             <tbody>
               {analytics.waterBalance.map((row) => (
-                <tr key={row.sumpId} className="cursor-pointer hover:bg-ink-800/60" onClick={() => selectAsset({ assetId: row.sumpId, sumpId: row.sumpId })}>
+                <tr key={row.sumpId} className="cursor-pointer hover:bg-ink-800" onClick={() => selectAsset({ assetId: row.sumpId, sumpId: row.sumpId })}>
                   <Td>{row.sumpName}</Td>
                   <Td align="right" className="num">{formatLevel(row.levelM)}</Td>
                   <Td align="right" className="num">{row.fillPct.toFixed(0)}%</Td>
@@ -201,7 +201,7 @@ export function Analytics() {
             </thead>
             <tbody>
               {analytics.pumpPerformance.map((row) => (
-                <tr key={row.pumpId} className="cursor-pointer hover:bg-ink-800/60" onClick={() => selectAsset({ assetId: row.pumpId })}>
+                <tr key={row.pumpId} className="cursor-pointer hover:bg-ink-800" onClick={() => selectAsset({ assetId: row.pumpId })}>
                   <Td>{row.pumpName}</Td>
                   <Td className="text-2xs text-ink-400">{row.sumpName}</Td>
                   <Td className="text-2xs text-ink-400">{row.feederName}</Td>
@@ -235,7 +235,7 @@ export function Analytics() {
             </thead>
             <tbody>
               {analytics.zones.map((zone) => (
-                <tr key={zone.zoneId} className="hover:bg-ink-800/50">
+                <tr key={zone.zoneId} className="hover:bg-ink-800">
                   <Td>{zone.zoneName}</Td>
                   <Td align="right" className="num text-ink-400">{zone.designRateTph.toFixed(0)}</Td>
                   <Td align="right" className="num">{zone.rateTph.toFixed(0)}</Td>

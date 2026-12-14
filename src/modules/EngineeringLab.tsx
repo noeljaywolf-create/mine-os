@@ -22,6 +22,7 @@ import type { ScenarioOverride } from '../domain/types';
 import { engineeringRelationships } from '../simulation/dependencyModel';
 import { evidenceQualityReport } from '../simulation/sensors';
 import { engineeringBasis } from '../simulation/engineeringEvidence';
+import { NoDataState } from '../components/NoDataState';
 
 const TABS = [ ['hydraulics', 'Hydraulic laboratory'], ['resilience', 'Joint failure / stress'], ['investigation', 'Failure investigation'],
   ['comparison', 'Intervention comparison'], ['investment', 'Investment planning'], ['challenge', 'Engineer challenges'], ['validation', 'Model validation'] ];
@@ -68,6 +69,11 @@ function ResilienceLab() {
   const [message, setMessage] = useState('');
   const editable = !scenario.isBaseline && !store.replayActive && !store.advanceTask;
   const e = scenario.overrides.engineering ?? {};
+  const selectedSump = store.mine.sumps.find(s => s.id === sumpId) ?? store.mine.sumps[0];
+  const effectiveSumpId = selectedSump?.id ?? sumpId;
+  if (!selectedSump) return <Panel className="p-3"><NoDataState title="No sump data loaded" detail="The resilience laboratory needs at least one sump. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle, or connect a live gateway, then return here." /></Panel>;
+  const northSumpId = store.mine.sumps.some(s => s.id === 'smp-201') ? 'smp-201' : selectedSump.id;
+  const northState = world.sumps[northSumpId];
   const apply = (p: Partial<ScenarioOverride>) => setMessage(store.applyEngineeringOverrides(p).message);
   const initiate = () => {
     if (scenario.isBaseline) store.createScenarioBranch({ name: 'Electrical disruption / dewatering crisis', description: 'Joint failure engineering demonstration.', hypothesis: 'Loss of F-02 causes delayed storage and access consequences.', overrides: { feederOverrides: { 'fdr-02': { status: 'failed' } } } });
@@ -77,8 +83,8 @@ function ResilienceLab() {
     <Panel className="p-3"><h2 className="label-micro">Electrical disruption creates a dewatering crisis</h2>
       <div className="my-3 flex flex-wrap gap-2"><Button disabled={Boolean(store.advanceTask)} onClick={initiate}>Initiate Simulated Feeder Failure</Button><Button disabled={!editable} onClick={() => { void store.runForAsync(3600); }}>Advance simulation 1 h</Button><Button disabled={!editable} onClick={() => apply({ feederOverrides: { 'fdr-02': { status: 'energised' } }, engineering: { restoreAtSec: null } })}>Restore F-02 now</Button></div>
       <fieldset disabled={!editable} className="grid gap-4 md:grid-cols-3">
-        <div className="space-y-3"><Field label="Inflow source / storage"><Select value={sumpId} onChange={ev => setSump(ev.target.value)}>{store.mine.sumps.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
-          <Range label="Groundwater inflow multiplier" min={0.2} max={4} step={0.1} value={scenario.overrides.sumpOverrides[sumpId]?.inflowMultiplier ?? 1} onChange={v => apply({ sumpOverrides: { [sumpId]: { inflowMultiplier: v } } })} />
+        <div className="space-y-3"><Field label="Inflow source / storage"><Select value={effectiveSumpId} onChange={ev => setSump(ev.target.value)}>{store.mine.sumps.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
+          <Range label="Groundwater inflow multiplier" min={0.2} max={4} step={0.1} value={scenario.overrides.sumpOverrides[effectiveSumpId]?.inflowMultiplier ?? 1} onChange={v => apply({ sumpOverrides: { [effectiveSumpId]: { inflowMultiplier: v } } })} />
           <Range label="Rainfall multiplier" min={1} max={4} step={0.1} value={scenario.overrides.assumptions.rainfallScenarioMultiplier ?? store.baseAssumptions.rainfallScenarioMultiplier} onChange={v => apply({ assumptions: { rainfallScenarioMultiplier: v } })} />
         </div>
         <div className="space-y-3"><Button size="xs" onClick={() => apply({ engineering: { utilityAvailable: e.utilityAvailable === false } })}>Utility: {e.utilityAvailable === false ? 'unavailable' : 'available'}</Button>
@@ -92,11 +98,11 @@ function ResilienceLab() {
           <Range label="Required conditional standby reserve" min={0} max={2} step={1} value={e.requiredReservePumps ?? 0} onChange={v => apply({ engineering: { requiredReservePumps: v } })} />
           <Range label="Energy tariff / peak period assumption (USD/kWh)" min={0.05} max={0.5} step={0.01} value={scenario.overrides.assumptions.energyTariffUSDPerKwh ?? store.baseAssumptions.energyTariffUSDPerKwh} onChange={v => apply({ assumptions: { energyTariffUSDPerKwh: v } })} />
           <p className="text-xs text-ink-400">Reserve and motor constraints are re-evaluated when duty changes. This curtailment requires operational permission in a real mine.</p>
-          <EngineeringBasis assetId={sumpId} /><EngineeringBasis assetId="zone-north" />
+          <EngineeringBasis assetId={effectiveSumpId} /><EngineeringBasis assetId="zone-north" />
         </div>
       </fieldset>
       <p role="status" className="my-2 text-xs text-signal-cyanBright">{message}</p>
-      <output data-testid="north-sump-volume" className="font-mono text-xs text-ink-300">North sump {world.sumps['smp-201'].volumeM3.toFixed(3)} m³</output>
+      <output data-testid="north-sump-volume" className="font-mono text-xs text-ink-300">North sump {northState ? `${northState.volumeM3.toFixed(3)} m³` : 'state unavailable'}</output>
       <h3 className="label-micro">Combined stress presets — create isolated scenario</h3><div className="mt-2 flex flex-wrap gap-1">{STRESS_CASES.map(c => <Button key={c.label} size="xs" onClick={() => store.createScenarioBranch({ name: c.label, description: 'Combined disruption stress test.', hypothesis: c.label, overrides: c.patch })}>{c.label}</Button>)}</div>
       <p className="mt-3 text-xs text-ink-400">Common-cause failure: P-201 and P-202 share F-02. Reserve equipment does not provide electrical diversity. Sump and pipeline bottlenecks are numerical constraints, not risk scores.</p>
       <MetricGrid cols={3}><MetricCell><Metric label="Site mass residual" value={(world.waterLedger?.residualM3 ?? 0).toExponential(2)} unit="m³" /></MetricCell><MetricCell><Metric label="Last-step overflow" value={(world.waterLedger?.overflowM3 ?? 0).toFixed(2)} unit="m³" /></MetricCell><MetricCell><Metric label="Plant buffer" value={(world.oreBufferTonnes ?? 0).toFixed(0)} unit="t" /></MetricCell></MetricGrid>
@@ -117,7 +123,10 @@ function ComparisonCentre() {
   const duty = useEngineeringAnalysis('duty', {}, search) ?? [];
   const selected = results.find(r => r.strategy.id === focus) ?? results[0];
   const { minCost, minExposure, fastest } = strategyObjectives(results);
-  const sensitivityResults = useEngineeringAnalysis('strategy-sensitivity', { strategy: selected.strategy }, sensitivity) ?? [];
+  const sensitivityResults = useEngineeringAnalysis('strategy-sensitivity', { strategy: selected?.strategy } as any, sensitivity && Boolean(selected)) ?? [];
+  if (!ctx.mine.sumps.length || !selected) return <Panel className="mt-2 p-3"><NoDataState title="No comparison data loaded" detail="Intervention comparison needs at least one sump with computed strategy results. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle, or connect a live gateway, then return here." /></Panel>;
+  const chartSump = ctx.mine.sumps.find(s => s.id === 'smp-201') ?? ctx.mine.sumps[0];
+  const chartSumpId = chartSump?.id ?? '';
   const report = () => {
     const blob = new Blob([JSON.stringify({ model: MODEL_VERSION, atSimSec: world.clock.elapsedSec, assumptions: ctx.assumptions,
       scenario, currentWorld: world, results: results.map(({ frames: _frames, ...r }) => r), validation: VALIDATION_REGISTER,
@@ -134,14 +143,14 @@ function ComparisonCentre() {
       <Td>{r.recovery.achievedAtHours === null ? 'Not confirmed within 6 h' : `${r.recovery.achievedAtHours.toFixed(2)} h onset · confirmed ${r.recovery.confirmedAtHours!.toFixed(2)} h`}<br />Resolution {r.recovery.resolutionSec} s</Td>
       <Td>${r.costUSD.toFixed(0)} · {r.energyKwh.toFixed(1)} kWh</Td><Td>{r.deferredTonnes.toFixed(1)} t<br />${r.revenueExposureUSD.toFixed(0)} value exposure</Td><Td>{r.exposureHours.toFixed(2)} h</Td>
       <Td><Badge tone={r.feasible ? 'green' : 'amber'}>{r.feasible ? 'Model constraints pass' : 'Rejected / prerequisite unmet'}</Badge>{r.violations.map(v => <p key={v} className="mt-1 text-[10px]">{v}</p>)}</Td>
-      <Td><Button size="xs" onClick={() => setFocus(r.strategy.id)}>Inspect</Button><EngineeringBasis assetId="analysis:recovery" providedBasis={recoveryBasis(r, ctx.assumptions)} /><Button size="xs" disabled={scenario.isBaseline || readOnly || !r.feasible || r.strategy.id === 'none' || r.frames[0].clock.elapsedSec !== world.clock.elapsedSec} onClick={() => setMessage(apply(r.strategy.patch).message)}>Apply inputs</Button></Td>
+      <Td><Button size="xs" onClick={() => setFocus(r.strategy.id)}>Inspect</Button><EngineeringBasis assetId="analysis:recovery" providedBasis={recoveryBasis(r, ctx.assumptions)} /><Button size="xs" disabled={scenario.isBaseline || readOnly || !r.feasible || r.strategy.id === 'none' || r.frames[0]?.clock.elapsedSec !== world.clock.elapsedSec} onClick={() => setMessage(apply(r.strategy.patch).message)}>Apply inputs</Button></Td>
     </tr>)}</tbody></TableShell>
     <p role="status" className="text-xs text-signal-cyanBright">{message}</p>
     <div className="my-3 grid gap-3 md:grid-cols-2"><div><h3 className="label-micro">{selected.strategy.label} · prerequisites / remaining risks</h3>
       {[...selected.strategy.prerequisites, ...selected.strategy.risks].map(s => <p key={s} className="mt-1 text-xs text-ink-300">{s}</p>)}<p className="mt-1 text-xs text-ink-400">Response resource assumption ${selected.strategy.resourceCostUSD}; energy tariff ${ctx.assumptions.energyTariffUSDPerKwh}/kWh. Lost tonnes are deferred, not confirmed permanent losses. Whole-horizon source/storage assumptions apply.</p>
       <Button size="xs" onClick={() => setSensitivity(s => !s)}>Toggle ±20% inflow sensitivity</Button>{sensitivityResults.map((r, i) => <div key={i} className="my-2 text-xs text-ink-300">{i ? '120%' : '80%'} inflow: {r.deferredTonnes.toFixed(1)} deferred t, {r.exposureHours.toFixed(2)} critical h, ${r.costUSD.toFixed(0)} cost. <EngineeringBasis assetId="analysis:recovery" providedBasis={recoveryBasis(r, ctx.assumptions)} /></div>)}
-    </div><ForecastChart points={selected.frames.map(w => ({ tSec: w.clock.elapsedSec - world.clock.elapsedSec, volumeM3: w.sumps['smp-201'].volumeM3, volumeLowM3: w.sumps['smp-201'].volumeM3, volumeHighM3: w.sumps['smp-201'].volumeM3,
-      levelM: w.sumps['smp-201'].levelM, levelLowM: w.sumps['smp-201'].levelM, levelHighM: w.sumps['smp-201'].levelM, inflowM3h: w.sumps['smp-201'].inflowM3h, outflowM3h: w.sumps['smp-201'].outflowM3h }))} thresholds={ctx.mine.sumps.find(s => s.id === 'smp-201')!.thresholds} height={230} /></div>
+    </div><ForecastChart points={selected.frames.map(w => ({ tSec: w.clock.elapsedSec - world.clock.elapsedSec, volumeM3: w.sumps[chartSumpId]?.volumeM3 ?? 0, volumeLowM3: w.sumps[chartSumpId]?.volumeM3 ?? 0, volumeHighM3: w.sumps[chartSumpId]?.volumeM3 ?? 0,
+      levelM: w.sumps[chartSumpId]?.levelM ?? 0, levelLowM: w.sumps[chartSumpId]?.levelM ?? 0, levelHighM: w.sumps[chartSumpId]?.levelM ?? 0, inflowM3h: w.sumps[chartSumpId]?.inflowM3h ?? 0, outflowM3h: w.sumps[chartSumpId]?.outflowM3h ?? 0 }))} thresholds={chartSump?.thresholds ?? []} height={230} /></div>
     <Button size="xs" onClick={() => setSearch(s => !s)}>Run / hide bounded standby-duty search</Button>
     {search && <TableShell><thead><tr><Th>All enumerated strategies</Th><Th>Switches / reserve</Th><Th>Estimated cost</Th><Th>Constraint result</Th></tr></thead><tbody>{duty.map(r => <tr key={r.strategy.id}><Td>{r.strategy.label}</Td><Td>{r.switches} / {r.remainingReserve}</Td><Td>${r.costUSD.toFixed(0)}</Td><Td>{r.feasible ? 'Passes modeled constraints' : r.violations.join(' ')}</Td></tr>)}</tbody></TableShell>}
     <Notice tone="amber" title="Candidate feasibility is not safe-operation approval">This deterministic bounded comparison does not certify safe dewatering. Rejected candidates are retained. Storage thresholds, crew times, costs, load priorities and reserve requirements need site review. No calibrated permanent-loss, failure probability or certified optimisation model exists.</Notice>
@@ -156,16 +165,19 @@ function InvestigationWorkbench({ requested, onRequest, captured, remainingBudge
   const [tag, setTag] = useState('sen-l-201');
   const requests = requested ?? local;
   const selectedIncident = store.getRun().incidents.find(i => i.id === store.selection.incidentId);
-  const pumpId = onRequest ? 'pmp-201' : ctx.mine.pumps.some(p => p.id === store.selection.assetId) ? store.selection.assetId! : 'pmp-201';
+  const pumpId = ctx.mine.pumps.some(p => p.id === store.selection.assetId) ? store.selection.assetId! : (ctx.mine.pumps.find(p => p.id === 'pmp-201')?.id ?? ctx.mine.pumps[0]?.id ?? '');
   const history = store.getRun().frames.map(f => f.world);
-  const investigation = investigate(ctx, scenario, world, pumpId, requests, history, captured ?? observations);
+  const investigation = pumpId && ctx.mine.pumps.some(p => p.id === pumpId) && world.pumps[pumpId] ? investigate(ctx, scenario, world, pumpId, requests, history, captured ?? observations) : null;
   useEffect(() => { setLocal([]); setObservations([]); }, [scenario.id, pumpId]);
+  if (!investigation) return <Panel className="mt-2 p-3"><NoDataState title="No pump available to investigate" detail="Failure investigation needs a registered pump with displayed state. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle containing pumps, or connect a live gateway, then return here." /></Panel>;
+  const effectiveTag = ctx.mine.sensors.some(s => s.id === tag) ? tag : (ctx.mine.sensors[0]?.id ?? '');
   const request = (m: Measurement) => {
+    if (!pumpId || !world.pumps[pumpId]) return;
     const observation = investigate(ctx, scenario, world, pumpId, [m], history).measurements[0];
     if (onRequest) onRequest(m, observation);
     else { setLocal(s => s.includes(m) ? s : [...s, m]); setObservations(s => [...s, observation]); }
   };
-  const fault = scenario.overrides.engineering?.telemetryFaults?.[tag] ?? 'normal';
+  const fault = scenario.overrides.engineering?.telemetryFaults?.[effectiveTag] ?? 'normal';
   return <Panel className="mt-2 p-3"><h2 className="label-micro">Traceable failure investigation / telemetry uncertainty</h2>
     {scenario.isBaseline && !onRequest && <Button size="xs" onClick={() => store.createScenarioBranch({ name: 'Fault investigation study', description: 'Capture independent synthetic observations and compare competing constraints.', hypothesis: 'Distinguish equipment, hydraulic, electrical and instrumentation causes.' })}>Create investigation branch</Button>}
     <div className="my-2 grid gap-3 md:grid-cols-2"><Field label="Incident evidence context"><Select value={store.selection.incidentId ?? ''} onChange={e => store.selectAsset({ incidentId: e.target.value || null })}><option value="">No incident selected — numerical investigation</option>{store.getRun().incidents.map(i => <option key={i.id} value={i.id}>{i.reference}: {i.title}</option>)}</Select></Field>
@@ -179,8 +191,8 @@ function InvestigationWorkbench({ requested, onRequest, captured, remainingBudge
       <TableShell><thead><tr><Th>Restored constraint</Th><Th>Flow / improvement</Th><Th>Input / change</Th><Th>Solver result</Th></tr></thead><tbody>{investigation.counterfactuals.map(c => <tr key={c.id}><Td>{c.id}</Td><Td>{c.flowM3h.toFixed(2)} / {c.flowGainM3h.toFixed(2)} m³/h</Td><Td>{c.inputPowerKw.toFixed(2)} / {c.powerChangeKw.toFixed(2)} kW</Td><Td>{c.status}</Td></tr>)}</tbody></TableShell>
       <p>Little improvement may mean another fault masks the repaired constraint. These are hypothetical capacity tests, not measured outcomes or approved interventions.</p></details>
     <details className="my-3 text-xs"><summary className="cursor-pointer text-ink-300">Retained inspection log</summary>{(captured ?? observations).map((m, i) => <p key={i}>{m.id} · {m.pumpId} · T+{m.atSimSec}s · {m.observed ?? 'missing'} {m.unit} · {m.quality}</p>)}</details>
-    <div className="mt-3 grid gap-2 md:grid-cols-3"><Field label="Telemetry tag under investigation"><Select value={tag} onChange={e => setTag(e.target.value)}>{ctx.mine.sensors.map(s => <option key={s.id} value={s.id}>{s.name} · {s.unit}</option>)}</Select></Field>
-      <Field label="Synthetic observation fault"><Select disabled={scenario.isBaseline || store.replayActive || Boolean(onRequest)} value={fault} onChange={e => setMessage(store.applyEngineeringOverrides({ engineering: { telemetryFaults: { [tag]: e.target.value as TelemetryFault } } }).message)}>{['normal', 'frozen', 'delayed', 'scaled', 'missing', 'contradictory'].map(f => <option key={f} value={f}>{f}</option>)}</Select></Field>
+    <div className="mt-3 grid gap-2 md:grid-cols-3"><Field label="Telemetry tag under investigation"><Select value={effectiveTag} onChange={e => setTag(e.target.value)}>{ctx.mine.sensors.map(s => <option key={s.id} value={s.id}>{s.name} · {s.unit}</option>)}</Select></Field>
+      <Field label="Synthetic observation fault"><Select disabled={scenario.isBaseline || store.replayActive || Boolean(onRequest)} value={fault} onChange={e => setMessage(store.applyEngineeringOverrides({ engineering: { telemetryFaults: { [effectiveTag]: e.target.value as TelemetryFault } } }).message)}>{['normal', 'frozen', 'delayed', 'scaled', 'missing', 'contradictory'].map(f => <option key={f} value={f}>{f}</option>)}</Select></Field>
       <Field label="Simulated equipment status feedback"><Select disabled={scenario.isBaseline || store.replayActive || Boolean(onRequest)} value={scenario.overrides.engineering?.statusFeedback?.[pumpId] ?? 'unknown'} onChange={e => setMessage(store.applyEngineeringOverrides({ engineering: { statusFeedback: { [pumpId]: e.target.value as 'running' | 'stopped' | 'unknown' } } }).message)}><option value="unknown">Not available</option><option value="running">Running feedback</option><option value="stopped">Stopped feedback</option></Select></Field>
     </div>
     {!onRequest && <details className="my-3 text-xs"><summary className="cursor-pointer text-ink-300">Evidence quality / observed-versus-model residual register</summary><TableShell><thead><tr><Th>Tag</Th><Th>Observed</Th><Th>Expected model</Th><Th>Residual</Th><Th>Evidence disposition</Th></tr></thead><tbody>{evidenceQualityReport(ctx.mine, world, scenario.overrides).map(s => <tr key={s.id}><Td>{s.id}</Td><Td>{s.observed?.toFixed(2) ?? 'Missing'} {s.unit}</Td><Td>{s.expected?.toFixed(2) ?? 'Unsupported'}</Td><Td>{s.residual?.toFixed(2) ?? 'Indeterminate'}</Td><Td>{s.disposition} · {s.inspection}</Td></tr>)}</tbody></TableShell></details>}
@@ -192,6 +204,7 @@ function InvestigationWorkbench({ requested, onRequest, captured, remainingBudge
 function InvestmentLab() {
   const ctx = useContext(); const scenario = useActiveScenario(); const store = useMineStore();
   const results = useEngineeringAnalysis('investments', {})!;
+  if (!results.length) return <Panel className="p-3"><NoDataState title="No investment results loaded" detail="Investment planning needs computed strategy results for the loaded mine. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle, or connect a live gateway, then return here." /></Panel>;
   return <Panel className="p-3"><h2 className="label-micro">Resilience investment planning — same scenario re-run, 6 h</h2>
     {scenario.isBaseline && <Button size="xs" onClick={() => store.createScenarioBranch({ name: 'Infrastructure investment study', description: 'Synthetic capital and infrastructure assumptions.', hypothesis: 'Compare investment alternatives under the same scenario.' })}>Create investment study branch</Button>}
     <div className="my-3 max-w-sm"><Range disabled={scenario.isBaseline} label="Capital estimate sensitivity multiplier" min={0.5} max={2} step={0.1} value={scenario.overrides.engineering?.capitalCostMultiplier ?? 1} onChange={v => store.applyEngineeringOverrides({ engineering: { capitalCostMultiplier: v } })} /></div>
@@ -210,15 +223,18 @@ function ChallengeLab() {
   const [configuration, setConfiguration] = useState('');
   const [startedScenario, setStarted] = useState('');
   const c = challengeDefinition(challenge, difficulty);
-  const report = investigate(ctx, scenario, world, 'pmp-201', requested, store.getRun().frames.map(f => f.world), captured);
+  const challengePumpId = ctx.mine.pumps.find(p => p.id === 'pmp-201')?.id ?? ctx.mine.pumps[0]?.id ?? '';
+  if (!challengePumpId || !world.pumps[challengePumpId]) return <Panel className="p-3"><NoDataState title="No pump available for challenges" detail="Engineer challenges investigate a registered pump. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle containing pumps, or connect a live gateway, then return here." /></Panel>;
+  const report = investigate(ctx, scenario, world, challengePumpId, requested, store.getRun().frames.map(f => f.world), captured);
   const score = challengeScore(challenge, difficulty, requested, answer, reasoning, report);
   const active = startedScenario === store.activeScenarioId;
   const unchanged = configuration === JSON.stringify(scenario.overrides);
   const start = async () => {
-    store.switchScenario('scn-baseline');
+    const baselineId = store.scenarios.find(s => s.isBaseline)?.id ?? store.scenarios[0]?.id;
+    if (baselineId) store.switchScenario(baselineId);
     const id = store.createScenarioBranch({ name: `Engineering challenge · ${challenge}`, description: 'Diagnose through requested evidence. Fault parameters remain in the ordinary canonical scenario.', hypothesis: 'Investigate the observed consequences before choosing a cause.', overrides: c.patch });
     store.resetActiveScenario(); // Reset only the new challenge child; preserve the reference run.
-    store.selectAsset({ assetId: 'pmp-201' }); setStarted(id); setRequested([]); setCaptured([]); setReasoning(EMPTY_REASONING); setAnswer(''); setGraded(false);
+    store.selectAsset({ assetId: challengePumpId }); setStarted(id); setRequested([]); setCaptured([]); setReasoning(EMPTY_REASONING); setAnswer(''); setGraded(false);
     setConfiguration(JSON.stringify(store.getScenario().overrides));
     await store.runForAsync(challenge === 'delayed' ? 5 * 3600 : 600);
   };

@@ -5,6 +5,7 @@ import { useMineStore } from '../store/mineStore';
 import { curveSamples, defaultPipe, effectivePipe, type CurvePump } from '../simulation/hydraulics';
 import { EChart } from './EChart';
 import { EngineeringBasis } from './EngineeringBasis';
+import { NoDataState } from './NoDataState';
 import type { EChartsOption } from 'echarts';
 
 export function HydraulicAnalyser() {
@@ -18,40 +19,43 @@ export function HydraulicAnalyser() {
   const world = useDisplayWorld();
   const derived = useDerived();
   const [message, setMessage] = useState('');
-  const pump = mine.pumps.find(p => p.id === selected) ?? mine.pumps.find(p => p.id === 'pmp-201')!;
-  const state = derived.pumpStates[pump.id];
+  const pump = mine.pumps.find(p => p.id === selected) ?? mine.pumps.find(p => p.id === 'pmp-201') ?? mine.pumps[0];
+  const state = pump ? derived.pumpStates[pump.id] : undefined;
   const scenarioInputs = replay ? world.scenarioSnapshot ?? scenario.overrides : scenario.overrides;
-  const pipe = { ...defaultPipe(mine.pumps.find(p => p.sumpId === pump.sumpId)!), ...scenarioInputs.engineering?.pipes?.[pump.sumpId] };
-  const plotPipe = effectivePipe(mine, scenarioInputs, pump.sumpId, world.sumps);
-  const curves = mine.pumps.filter(p => p.sumpId === pump.sumpId && derived.pumpStates[p.id].mode === 'running' && derived.pumpStates[p.id].powered)
+  const pipe = pump ? { ...defaultPipe(mine.pumps.find(p => p.sumpId === pump.sumpId) ?? pump), ...scenarioInputs.engineering?.pipes?.[pump.sumpId] }
+    : { lengthM: 0, diameterM: 0.2, roughnessM: 0.00015, minorK: 6, valveOpen: 1, staticHeadM: 0, backPressureKpa: 0, destinationSumpId: null, configuration: 'parallel' as const };
+  const plotPipe = pump ? effectivePipe(mine, scenarioInputs, pump.sumpId, world.sumps) : pipe;
+  const curves = pump ? mine.pumps.filter(p => p.sumpId === pump.sumpId && derived.pumpStates[p.id]?.mode === 'running' && derived.pumpStates[p.id]?.powered)
     .map(p => ({ ratedFlowM3h: p.ratedFlowM3h, ratedHeadM: p.ratedHeadM,
       efficiency: scenarioInputs.pumpOverrides[p.id]?.efficiency ?? p.efficiency,
-      speedRatio: derived.pumpStates[p.id].hydraulic?.effectiveSpeedRatio ?? scenarioInputs.pumpOverrides[p.id]?.speedRatio ?? 1,
+      speedRatio: derived.pumpStates[p.id]?.hydraulic?.effectiveSpeedRatio ?? scenarioInputs.pumpOverrides[p.id]?.speedRatio ?? 1,
       health: scenarioInputs.pumpOverrides[p.id]?.health ?? p.health,
-      curveScale: scenarioInputs.pumpOverrides[p.id]?.curveScale ?? 1 } satisfies CurvePump));
-  const series = curveSamples(curves, plotPipe, mine.pumps.filter(p => p.sumpId === pump.sumpId).reduce((q, p) => q + p.ratedFlowM3h, 0) * 1.3);
-  const stationFlow = mine.pumps.filter(p => p.sumpId === pump.sumpId).reduce((q, p) => q + (derived.pumpStates[p.id].dischargeContributionM3h ?? 0), 0);
+      curveScale: scenarioInputs.pumpOverrides[p.id]?.curveScale ?? 1 } satisfies CurvePump)) : [];
+  const series = curveSamples(curves, plotPipe, pump ? mine.pumps.filter(p => p.sumpId === pump.sumpId).reduce((q, p) => q + p.ratedFlowM3h, 0) * 1.3 : 0);
+  const stationFlow = pump ? mine.pumps.filter(p => p.sumpId === pump.sumpId).reduce((q, p) => q + (derived.pumpStates[p.id]?.dischargeContributionM3h ?? 0), 0) : 0;
+  const pumpSump = pump ? mine.sumps.find(s => s.id === pump.sumpId) : undefined;
   const option = useMemo<EChartsOption>(() => {
-    const maxHead = Math.max(0, ...series.map(p => Math.max(p.pumpHeadM, p.systemHeadM)), pipe.staticHeadM * 1.5, (state.hydraulic?.headM ?? 0) * 1.2) * 1.15 || 120;
+    const maxHead = Math.max(0, ...series.map(p => Math.max(p.pumpHeadM, p.systemHeadM)), pipe.staticHeadM * 1.5, (state?.hydraulic?.headM ?? 0) * 1.2) * 1.15 || 120;
     const maxFlow = Math.max(10, ...series.map(p => p.flowM3h), stationFlow * 1.2) * 1.05 || 100;
-    const duty = state.hydraulic?.status === 'solved' ? [stationFlow, state.hydraulic.headM] : null;
+    const duty = state?.hydraulic?.status === 'solved' ? [stationFlow, state.hydraulic.headM] : null;
     return {
       backgroundColor: 'transparent',
-      tooltip: { trigger: 'axis', axisPointer: { type: 'cross', label: { backgroundColor: '#1e293b', color: '#e2e8f0' } }, backgroundColor: 'rgba(15,23,42,0.97)', borderColor: '#334155', textStyle: { color: '#e2e8f0', fontSize: 12 } },
-      legend: { top: 0, left: 'center', itemGap: 18, icon: 'roundRect', textStyle: { color: '#94a3b8', fontSize: 11 } },
+      tooltip: { trigger: 'axis', axisPointer: { type: 'cross', label: { backgroundColor: '#1e293b', color: '#e2e8f0' } }, backgroundColor: '#0F172A', borderColor: '#3A4658', textStyle: { color: '#e2e8f0', fontSize: 12 } },
+      legend: { top: 0, left: 'center', itemGap: 18, icon: 'roundRect', textStyle: { color: '#E2E8F0', fontSize: 11 } },
       grid: { left: 60, right: 28, top: 44, bottom: 56 },
-      xAxis: { type: 'value', name: 'Flow rate Q (m³/h)', nameLocation: 'middle', nameGap: 34, min: 0, max: maxFlow, axisLine: { lineStyle: { color: '#475569' } }, axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: 'rgba(148,163,184,0.10)' } } },
-      yAxis: { type: 'value', name: 'Head H (m)', nameLocation: 'middle', nameGap: 44, min: 0, max: maxHead, axisLine: { lineStyle: { color: '#475569' } }, axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: 'rgba(148,163,184,0.10)' } } },
+      xAxis: { type: 'value', name: 'Flow rate Q (m³/h)', nameLocation: 'middle', nameGap: 34, min: 0, max: maxFlow, axisLine: { lineStyle: { color: '#475569' } }, axisLabel: { color: '#CBD5E1' }, splitLine: { lineStyle: { color: '#263242' } } },
+      yAxis: { type: 'value', name: 'Head H (m)', nameLocation: 'middle', nameGap: 44, min: 0, max: maxHead, axisLine: { lineStyle: { color: '#475569' } }, axisLabel: { color: '#CBD5E1' }, splitLine: { lineStyle: { color: '#263242' } } },
       series: [
-        { name: 'Pump curve (station)', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: '#22d3ee', width: 2.5 }, areaStyle: { color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: 'rgba(34,211,238,0.16)' }, { offset: 1, color: 'rgba(34,211,238,0.01)' }] } }, z: 2 },
-        { name: 'System curve', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.systemHeadM]), lineStyle: { color: '#f59e0b', width: 2, type: 'dashed' }, z: 2 },
-        ...(duty ? [{ name: 'Operating duty', type: 'scatter', data: [duty], symbol: 'circle', symbolSize: 14, itemStyle: { color: '#34d399', borderColor: '#ecfeff', borderWidth: 2, shadowBlur: 10, shadowColor: 'rgba(52,211,153,0.4)' }, label: { show: true, position: 'top', distance: 10, color: '#d1fae5', fontSize: 10, lineHeight: 14, formatter: () => `Duty point\n${stationFlow.toFixed(1)} m³/h · ${(state.hydraulic?.headM ?? 0).toFixed(1)} m` }, markLine: { silent: true, symbol: ['none', 'none'], lineStyle: { color: 'rgba(52,211,153,0.35)', type: 'dotted', width: 1 }, label: { show: false }, data: [{ xAxis: stationFlow }, { yAxis: state.hydraulic?.headM ?? 0 }] }, z: 10 } as any] : []),
+        { name: 'Pump curve (station)', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: '#22d3ee', width: 3 }, areaStyle: { color: '#22d3ee', opacity: 0.18 }, z: 2 },
+        { name: 'System curve', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.systemHeadM]), lineStyle: { color: '#f59e0b', width: 2.5, type: 'dashed' }, z: 2 },
+        ...(duty ? [{ name: 'Operating duty', type: 'scatter', data: [duty], symbol: 'circle', symbolSize: 14, itemStyle: { color: '#34d399', borderColor: '#ecfeff', borderWidth: 2, shadowBlur: 10, shadowColor: 'rgba(52,211,153,0.4)' }, label: { show: true, position: 'top', distance: 10, color: '#d1fae5', fontSize: 10, lineHeight: 14, formatter: () => `Duty point\n${stationFlow.toFixed(1)} m³/h · ${(state?.hydraulic?.headM ?? 0).toFixed(1)} m` }, markLine: { silent: true, symbol: ['none', 'none'], lineStyle: { color: '#34d399', type: 'dotted', width: 1.5 }, label: { show: false }, data: [{ xAxis: stationFlow }, { yAxis: state?.hydraulic?.headM ?? 0 }] }, z: 10 } as any] : []),
       ],
     };
-  }, [series, stationFlow, state.hydraulic, pipe.staticHeadM]);
+  }, [series, stationFlow, state?.hydraulic, pipe.staticHeadM]);
   const editable = !scenario.isBaseline && !replay;
   const apply = (p: Parameters<typeof patch>[0]) => setMessage(patch(p).message);
-  const changePipe = (p: Partial<typeof pipe>) => apply({ engineering: { pipes: { [pump.sumpId]: { ...pipe, ...p } } } });
+  const changePipe = (p: Partial<typeof pipe>) => { if (!pump) return; apply({ engineering: { pipes: { [pump.sumpId]: { ...pipe, ...p } } } }); };
+  if (!pump || !state) return <Panel className="mt-2 p-3"><NoDataState title="No pump station loaded" detail="This hydraulic laboratory needs a pump and its sump. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle containing pumps/sumps, or connect a live gateway, then return here. No duty point is inferred from absent equipment." /></Panel>;
   return <Panel className="mt-2 p-3">
     <div className="mb-3 flex flex-wrap items-center gap-2"><h2 className="label-micro">Hydraulic engineering laboratory</h2>
       <Badge tone={state.hydraulic?.status === 'solved' ? 'green' : 'amber'}>{state.hydraulic?.status ?? 'unsupported'}</Badge>
@@ -79,7 +83,7 @@ export function HydraulicAnalyser() {
         <Range label="Valve opening fraction" min={0} max={1} step={0.05} value={pipe.valveOpen} onChange={v => changePipe({ valveOpen: v })} />
         <Range label="Backpressure (kPa)" min={0} max={500} step={10} value={pipe.backPressureKpa} onChange={v => changePipe({ backPressureKpa: v })} />
         <Field label="Station configuration"><Select value={pipe.configuration} onChange={e => changePipe({ configuration: e.target.value as 'series' | 'parallel' })}><option value="parallel">Parallel shared main</option><option value="series">Series heads (hypothetical repiping)</option></Select></Field>
-        <Field label="Controlled discharge routing"><Select value={pipe.destinationSumpId ?? ''} onChange={e => changePipe({ destinationSumpId: e.target.value || null })}><option value="">Intermediate boundary reservoir</option>{mine.sumps.filter(s => s.floorElevationM > mine.sumps.find(s => s.id === pump.sumpId)!.floorElevationM).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
+        <Field label="Controlled discharge routing"><Select value={pipe.destinationSumpId ?? ''} onChange={e => changePipe({ destinationSumpId: e.target.value || null })}><option value="">Intermediate boundary reservoir</option>{mine.sumps.filter(s => pumpSump != null && s.floorElevationM > pumpSump.floorElevationM).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
         <div className="flex gap-1"><Button size="xs" onClick={() => apply({ pumpOverrides: { [pump.id]: { mode: 'running' } } })}>Start</Button><Button size="xs" onClick={() => apply({ pumpOverrides: { [pump.id]: { mode: 'stopped' } } })}>Stop</Button></div>
       </fieldset>
     </div>

@@ -114,7 +114,7 @@ export function deriveState(
     const sump = effectiveSump(definition, overrides);
     const incoming = mine.sumps.reduce((q, s) => q + (overrides.engineering?.pipes?.[s.id]?.destinationSumpId === sump.id
       ? sumpOutflowM3h(mine, pumpStates, s.id) : 0), 0);
-    return [sump.id, computeSumpState(sump, Math.min(world.sumps[sump.id].volumeM3, sump.capacityM3),
+    return [sump.id, computeSumpState(sump, Math.min(world.sumps[sump.id]?.volumeM3 ?? 0, sump.capacityM3),
       computeSumpInflowM3h(sump, overrides, ctx.assumptions.rainfallScenarioMultiplier, 0) + incoming,
       sumpOutflowM3h(mine, pumpStates, sump.id))];
   }));
@@ -137,7 +137,8 @@ export function deriveState(
   const materialFlow = allocateMaterial(handling, overrides.engineering ?? {}, Object.fromEntries(rawZoneEvaluations.map(e =>
     [e.zoneId, (mine.zones.find(z => z.id === e.zoneId)?.designRateTph ?? 0) * e.ratio])), bufferFull ? processCapacity : Infinity);
   const zoneEvaluations = rawZoneEvaluations.map(e => {
-    const zone = mine.zones.find(z => z.id === e.zoneId)!;
+    const zone = mine.zones.find(z => z.id === e.zoneId);
+    if (!zone) return e;
     const ratio = zone.designRateTph > 0 ? materialFlow.zoneRatesTph[zone.id] / zone.designRateTph : 0;
     if (ratio >= e.ratio - 1e-9) return e;
     const failedRoute = handling.routes.find(r => r.zoneIds.includes(zone.id) && !(overrides.engineering?.materialRoutes?.[r.id]?.available ?? r.defaultAvailable) && !r.alternative);
@@ -498,7 +499,7 @@ export function recomputeWorld(
 ): WorldState {
   if ((world.oreBufferTonnes ?? 0) > materialCapacity(materialModel(ctx.mine), scenario.overrides.engineering ?? {}))
     throw new Error('Requested ore-buffer reduction would displace stored ore; process inventory before shrinking capacity.');
-  for (const sump of ctx.mine.sumps) if (world.sumps[sump.id].volumeM3 > effectiveSump(sump, scenario.overrides).capacityM3)
+  for (const sump of ctx.mine.sumps) if ((world.sumps[sump.id]?.volumeM3 ?? 0) > effectiveSump(sump, scenario.overrides).capacityM3)
     throw new Error(`${sump.id}: requested storage reduction would displace existing water. Drain/route it explicitly before changing geometry.`);
   const derived = deriveState(ctx, scenario, world);
   return {

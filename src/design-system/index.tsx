@@ -25,14 +25,14 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
 export type Tone = 'neutral' | 'blue' | 'cyan' | 'teal' | 'green' | 'amber' | 'red' | 'violet';
 
 const TONE_SOFT: Record<Tone, string> = {
-  neutral: 'border-ink-600/80 bg-ink-750/60 text-ink-200',
-  blue: 'border-signal-blue/40 bg-signal-blue/10 text-[#9dbcfb]',
-  cyan: 'border-signal-cyan/40 bg-signal-cyan/10 text-[#8adcef]',
-  teal: 'border-signal-teal/40 bg-signal-teal/10 text-[#7fd8d1]',
-  green: 'border-signal-green/40 bg-signal-green/10 text-[#7fd6a4]',
-  amber: 'border-signal-amber/40 bg-signal-amber/10 text-[#f0bd6a]',
-  red: 'border-signal-red/45 bg-signal-red/10 text-[#f29b9b]',
-  violet: 'border-signal-violet/40 bg-signal-violet/10 text-[#c3b3ff]',
+  neutral: 'border-ink-500 bg-ink-750 text-ink-100',
+  blue: 'border-signal-blue bg-[#16283f] text-[#bcd2ff]',
+  cyan: 'border-signal-cyan bg-[#0f2a36] text-[#a5eaf7]',
+  teal: 'border-signal-teal bg-[#0e2b29] text-[#9be3dc]',
+  green: 'border-signal-green bg-[#12301f] text-[#a7e8c3]',
+  amber: 'border-signal-amber bg-[#2e2108] text-[#f5ce8a]',
+  red: 'border-signal-red bg-[#331619] text-[#ffb3b3]',
+  violet: 'border-signal-violet bg-[#241b45] text-[#cbc0ff]',
 };
 
 const TONE_SOLID: Record<Tone, string> = {
@@ -637,10 +637,10 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 px-6 py-8 text-center">
-      {icon && <div className="text-ink-500">{icon}</div>}
-      <div className="text-[13px] text-ink-200">{title}</div>
-      {detail && <div className="max-w-sm text-2xs leading-relaxed text-ink-400">{detail}</div>}
+    <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 rounded-[2px] border border-ink-600 bg-ink-850 px-6 py-8 text-center">
+      {icon && <div className="text-signal-cyanBright">{icon}</div>}
+      <div className="text-[13px] font-medium text-ink-50">{title}</div>
+      {detail && <div className="max-w-sm text-2xs leading-relaxed text-ink-300">{detail}</div>}
       {action}
     </div>
   );
@@ -682,7 +682,7 @@ export function Notice({
         {icon && <div className="mt-0.5 shrink-0 opacity-80">{icon}</div>}
         <div className="min-w-0">
           {title && <div className="mb-0.5 font-mono text-2xs uppercase tracking-[0.14em] opacity-90">{title}</div>}
-          <div className="text-[11.5px] leading-relaxed text-ink-200/90">{children}</div>
+          <div className="text-[11.5px] leading-relaxed text-ink-100">{children}</div>
         </div>
       </div>
     </div>

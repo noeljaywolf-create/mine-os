@@ -42,7 +42,7 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
     const status = world.assets[id]?.status;
     if (status === 'failed' || status === 'blocked') return '#f28b8b';
     if (status === 'degraded' || status === 'exposed') return '#edbd70';
-    return related.has(id) ? '#6fd3e6' : '#8298ae';
+    return related.has(id) ? '#6fd3e6' : '#a8bfd4';
   };
   const card = (id: string, x: number, y: number, label: string, detail: string, options: {
     status?: string; fill?: number; selectable?: boolean;
@@ -61,11 +61,11 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
           <div style={{ color: color(id), fontSize: 10, lineHeight: '14px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{options.status ?? world.assets[id]?.status ?? 'Model boundary'}</div>
         </div>
       </foreignObject>
-      {options.fill !== undefined && <><rect x={x + 12} y={y + H - 13} width={W - 24} height={5} rx={2} fill="#263746" />
+      {options.fill !== undefined && <><rect x={x + 12} y={y + H - 13} width={W - 24} height={5} rx={2} fill="#3a5268" />
         <rect x={x + 12} y={y + H - 13} width={(W - 24) * Math.min(1, Math.max(0, options.fill))} height={5} rx={2} fill="#6fd3e6" /></>}
     </g>;
   };
-  const wire = (key: string, d: string, active = true, flow = false) => <path key={key} d={d} fill="none" stroke={active ? '#68c8d8' : '#53677a'} strokeWidth={active ? 2 : 1.5}
+  const wire = (key: string, d: string, active = true, flow = false) => <path key={key} d={d} fill="none" stroke={active ? '#68c8d8' : '#7e97ad'} strokeWidth={active ? 2.5 : 2}
     strokeDasharray={flow && active ? '8 6' : active ? undefined : '5 5'} markerEnd={`url(#${marker})`} className={flow && active ? 'schematic-flow' : undefined} />;
   const caption = (x: number, y: number, text: string) => <text x={x} y={y} fill="#b7c7d6" fontSize={12} fontWeight={500}>{text}</text>;
   let width = 1100;
@@ -88,22 +88,23 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       const y = top; top += row.height;
       const zoneY = y + 276 + row.pumpRows * 160;
       return <g key={row.level.id}>
-        <rect x={120} y={y + 8} width={width - 144} height={row.height - 24} rx={12} fill="#0d1722" stroke="#233446" />
-        <path d={`M98 ${y + 46}H${width - 40}`} stroke="#354b60" strokeWidth={2} />
+        <rect x={120} y={y + 8} width={width - 144} height={row.height - 24} rx={12} fill="#0d1722" stroke="#3d5a76" />
+        <path d={`M98 ${y + 46}H${width - 40}`} stroke="#4a6b8a" strokeWidth={2.5} />
         <circle cx={98} cy={y + 46} r={7} fill="#8ca7bd" />
         {caption(144, y + 34, `${row.level.name} · ${row.level.depthM} m below surface`)}
         {row.sumps.map((s, i) => {
           const x = 150 + i * 580;
           const pumps = mine.pumps.filter(p => p.sumpId === s.id);
+          const ss = world.sumps[s.id];
           return <g key={s.id}>
-            {wire(`stem-${s.id}`, `M${x + W / 2} ${y + 196}V${y + 220}`, world.sumps[s.id].outflowM3h > 0)}
-            {pumps.map((p, j) => wire(`link-${p.id}`, j === 0 ? `M${x + W / 2} ${y + 220}V${y + 248}` : `M${x + W / 2} ${y + 220}H${x + (j % 2) * 270 - 16}V${y + 232 + Math.floor(j / 2) * 160}H${x + (j % 2) * 270 + W / 2}V${y + 248 + Math.floor(j / 2) * 160}`, world.pumps[p.id].flowM3h > 0))}
-            {card(s.id, x, y + 68, s.name, `${world.sumps[s.id].volumeM3.toFixed(0)} m³ · stage ${world.sumps[s.id].levelM.toFixed(2)} m`, { fill: world.sumps[s.id].fillRatio, status: world.sumps[s.id].breach?.label ?? 'Below operating thresholds' })}
-            {pumps.map((p, j) => card(p.id, x + (j % 2) * 270, y + 248 + Math.floor(j / 2) * 160, p.name, `${world.pumps[p.id].flowM3h.toFixed(1)} m³/h · ${world.pumps[p.id].mode}`))}
+            {wire(`stem-${s.id}`, `M${x + W / 2} ${y + 196}V${y + 220}`, (ss?.outflowM3h ?? 0) > 0)}
+            {pumps.map((p, j) => wire(`link-${p.id}`, j === 0 ? `M${x + W / 2} ${y + 220}V${y + 248}` : `M${x + W / 2} ${y + 220}H${x + (j % 2) * 270 - 16}V${y + 232 + Math.floor(j / 2) * 160}H${x + (j % 2) * 270 + W / 2}V${y + 248 + Math.floor(j / 2) * 160}`, (world.pumps[p.id]?.flowM3h ?? 0) > 0))}
+            {card(s.id, x, y + 68, s.name, ss ? `${ss.volumeM3.toFixed(0)} m³ · stage ${ss.levelM.toFixed(2)} m` : 'State unavailable', { fill: ss?.fillRatio, status: ss?.breach?.label ?? 'Below operating thresholds' })}
+            {pumps.map((p, j) => { const ps = world.pumps[p.id]; return card(p.id, x + (j % 2) * 270, y + 248 + Math.floor(j / 2) * 160, p.name, ps ? `${ps.flowM3h.toFixed(1)} m³/h · ${ps.mode}` : 'State unavailable'); })}
           </g>;
         })}
         {row.zones.length > 0 && <>{caption(150, zoneY - 14, 'Production / access — governed by modeled storage thresholds')}
-          {row.zones.map((z, i) => card(z.id, 150 + i * 290, zoneY, z.name, `${world.zones[z.id].rateTph.toFixed(1)} t/h · ${z.governedBySumpIds.join(', ')}`))}</>}
+          {row.zones.map((z, i) => card(z.id, 150 + i * 290, zoneY, z.name, world.zones[z.id] ? `${world.zones[z.id].rateTph.toFixed(1)} t/h · ${z.governedBySumpIds.join(', ')}` : 'State unavailable'))}</>}
       </g>;
     })}</>;
   } else if (view === 'electrical') {
@@ -119,13 +120,14 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
         const x = 60 + i * 340;
         const pumps = mine.pumps.filter(p => p.feederId === f.id);
         const state = world.feeders[f.id];
+        const feederLive = (state?.supplyRatio ?? 0) > 0;
         return <g key={f.id}>
-          {wire(`bus-${f.id}`, `M${x + W / 2} 218V266`, state.supplyRatio > 0)}
-          {pumps.length > 0 && wire(`motor-trunk-${f.id}`, `M${x + W / 2} 394V416H${x - 24}V${510 + (pumps.length - 1) * 160}`, state.supplyRatio > 0)}
-          {pumps.map((p, j) => wire(`motor-${p.id}`, `M${x - 24} ${510 + j * 160}H${x}`, world.pumps[p.id].powered))}
-          {card(f.id, x, 266, f.name, `${(state.allocatedKw ?? 0).toFixed(0)} / ${(state.availableKw ?? 0).toFixed(0)} kW allocated / available`)}
+          {wire(`bus-${f.id}`, `M${x + W / 2} 218V266`, feederLive)}
+          {pumps.length > 0 && wire(`motor-trunk-${f.id}`, `M${x + W / 2} 394V416H${x - 24}V${510 + (pumps.length - 1) * 160}`, feederLive)}
+          {pumps.map((p, j) => wire(`motor-${p.id}`, `M${x - 24} ${510 + j * 160}H${x}`, world.pumps[p.id]?.powered ?? false))}
+          {card(f.id, x, 266, f.name, state ? `${(state.allocatedKw ?? 0).toFixed(0)} / ${(state.availableKw ?? 0).toFixed(0)} kW allocated / available` : 'State unavailable')}
           {caption(x, 442, 'Motor loads')}
-          {pumps.map((p, j) => card(p.id, x, 446 + j * 160, p.name, `${world.pumps[p.id].powerKw.toFixed(1)} kW · ${world.pumps[p.id].mode}`, { status: world.pumps[p.id].powered ? 'Supply allocated' : 'No motor allocation' }))}
+          {pumps.map((p, j) => { const ps = world.pumps[p.id]; return card(p.id, x, 446 + j * 160, p.name, ps ? `${ps.powerKw.toFixed(1)} kW · ${ps.mode}` : 'State unavailable', { status: ps?.powered ? 'Supply allocated' : 'No motor allocation' }); })}
         </g>;
       })}
     </>;
@@ -138,11 +140,12 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       const series = settings.pipes?.[s.id]?.configuration === 'series';
       const sourceY = series ? y + 66 : y + 66 + Math.max(0, pumps.length - 1) * 80;
       const destinationY = series ? y + 66 + Math.max(0, pumps.length - 1) * 160 : sourceY;
-      const q = world.sumps[s.id].outflowM3h;
+      const ss = world.sumps[s.id];
+      const q = ss?.outflowM3h ?? 0;
       const destination = settings.pipes?.[s.id]?.destinationSumpId;
       const targetName = mine.sumps.find(item => item.id === destination)?.name ?? 'Intermediate reservoir boundary';
       return <g key={s.id}>
-        <rect x={16} y={y} width={1068} height={rowHeight - 20} rx={12} fill="#0d1722" stroke="#233446" />
+        <rect x={16} y={y} width={1068} height={rowHeight - 20} rx={12} fill="#0d1722" stroke="#3d5a76" />
         {caption(40, y + 30, `${s.name} · ${series ? 'Series train' : 'Parallel station'} · delivered ${q.toFixed(1)} m³/h`)}
         {!series && pumps.length > 0 && <>
           {wire(`suction-trunk-${s.id}`, `M280 ${sourceY + H / 2}H340M340 ${y + 130}V${y + 130 + (pumps.length - 1) * 160}`, q > 0)}
@@ -152,11 +155,11 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
           {j === 0 ? wire(`in-${p.id}`, `M280 ${sourceY + H / 2}H410`, q > 0, true) : wire(`series-${p.id}`, `M530 ${y + 66 + (j - 1) * 160 + H}V${y + 66 + j * 160}`, q > 0, true)}
           {j === pumps.length - 1 && wire(`out-${p.id}`, `M650 ${destinationY + H / 2}H810`, q > 0, true)}
         </g> : <g key={`paths-${p.id}`}>
-          {wire(`in-${p.id}`, `M340 ${y + 130 + j * 160}H410`, world.pumps[p.id].flowM3h > 0, true)}
-          {wire(`out-${p.id}`, `M650 ${y + 130 + j * 160}H740`, world.pumps[p.id].flowM3h > 0, true)}
+          {wire(`in-${p.id}`, `M340 ${y + 130 + j * 160}H410`, (world.pumps[p.id]?.flowM3h ?? 0) > 0, true)}
+          {wire(`out-${p.id}`, `M650 ${y + 130 + j * 160}H740`, (world.pumps[p.id]?.flowM3h ?? 0) > 0, true)}
         </g>)}
-        {card(s.id, 40, sourceY, s.name, `${world.sumps[s.id].volumeM3.toFixed(0)} m³ · ${world.sumps[s.id].levelM.toFixed(2)} m stage`, { fill: world.sumps[s.id].fillRatio })}
-        {pumps.map((p, j) => card(p.id, 410, y + 66 + j * 160, p.name, `${world.pumps[p.id].flowM3h.toFixed(1)} m³/h · ${world.pumps[p.id].hydraulic?.status === 'solved' ? `${world.pumps[p.id].hydraulic!.headM.toFixed(1)} m head` : 'head unavailable'}`, { status: world.pumps[p.id].hydraulic?.status ?? 'Unavailable' }))}
+        {card(s.id, 40, sourceY, s.name, ss ? `${ss.volumeM3.toFixed(0)} m³ · ${ss.levelM.toFixed(2)} m stage` : 'State unavailable', { fill: ss?.fillRatio })}
+        {pumps.map((p, j) => { const ps = world.pumps[p.id]; return card(p.id, 410, y + 66 + j * 160, p.name, ps ? `${ps.flowM3h.toFixed(1)} m³/h · ${ps.hydraulic?.status === 'solved' ? `${ps.hydraulic.headM.toFixed(1)} m head` : 'head unavailable'}` : 'State unavailable', { status: ps?.hydraulic?.status ?? 'Unavailable' }); })}
         {card(`boundary-${s.id}`, 810, destinationY, targetName, `${q.toFixed(1)} m³/h delivered`, { selectable: false, status: destination ? 'Explicit inter-sump transfer' : 'Model receiving boundary' })}
       </g>;
     })}</>;
@@ -176,7 +179,7 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       {routes.map((r, i) => wire(`hoist-${r.id}`, `M610 ${164 + i * 190}H${650 + i * 12}V${center + H / 2}H700`, (world.materialFlow?.routeFlowsTph[r.id] ?? 0) > 0))}
       {wire('inventory', `M940 ${center + H / 2}H1030`, (world.materialFlow?.totalTph ?? 0) > 0, true)}
       {wire('processing', `M1270 ${center + H / 2}H1360`, (world.assets[mine.plant.id]?.effectiveness ?? 0) > 0)}
-      {mine.zones.map((z, i) => card(z.id, 40, 100 + i * 250, z.name, `${world.zones[z.id].rateTph.toFixed(1)} t/h available throughput`))}
+      {mine.zones.map((z, i) => card(z.id, 40, 100 + i * 250, z.name, world.zones[z.id] ? `${world.zones[z.id].rateTph.toFixed(1)} t/h available throughput` : 'State unavailable'))}
       {routes.map((r, i) => card(r.id, 370, 100 + i * 190, r.name, `${(world.materialFlow?.routeFlowsTph[r.id] ?? 0).toFixed(1)} t/h · capacity ${settings.materialRoutes?.[r.id]?.capacityTph ?? r.capacityTph} t/h`, { status: (settings.materialRoutes?.[r.id]?.available ?? r.defaultAvailable) ? r.alternative ? 'Shared alternate enabled' : 'Primary route available' : 'Route unavailable' }))}
       {card('mat-hoist', 700, center, 'Common hoist / ore handling', `${(world.materialFlow?.totalTph ?? 0).toFixed(1)} t/h routed · capacity ${settings.hoistAvailable === false ? 0 : settings.hoistCapacityTph ?? mine.materialHandling?.hoistCapacityTph ?? 0} t/h`)}
       {card('inventory-boundary', 1030, center, 'Ore buffer', `${(world.oreBufferTonnes ?? 0).toFixed(1)} / ${settings.oreBufferCapacityTonnes ?? mine.materialHandling?.bufferCapacityTonnes ?? 0} t stored`, { selectable: false, status: 'Finite receiving inventory' })}
@@ -207,9 +210,10 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
     // At readable zoom, begin on a real card instead of the middle of a tall,
     // potentially empty canvas. Explicit fit modes still center the whole drawing.
     const firstNode = svg.current?.querySelector<SVGRectElement>('[data-schematic-node]');
+    const nodeAttr = (name: string) => Number(firstNode?.getAttribute(name) ?? 0) || 0;
     const initialCenter = mode === 'manual' && firstNode
-      ? { x: (firstNode.x.baseVal.value + firstNode.width.baseVal.value / 2) / width,
-        y: (firstNode.y.baseVal.value + firstNode.height.baseVal.value / 2) / height }
+      ? { x: (nodeAttr('x') + nodeAttr('width') / 2) / width,
+        y: (nodeAttr('y') + nodeAttr('height') / 2) / height }
       : { x: 0.5, y: 0.5 };
     const center = anchor.current ?? initialCenter;
     element.scrollTo({
@@ -221,7 +225,7 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
   }, [scale, stageWidth, stageHeight, width, height, mode, recenter, viewportSize.width, viewportSize.height, view]);
 
   return <section className="mt-4 min-w-0" aria-label={INFO[view].title}>
-    <div className="flex flex-wrap items-start justify-between gap-3 border-y border-ink-700/70 bg-ink-900/50 px-3 py-3">
+    <div className="flex flex-wrap items-start justify-between gap-3 border-y border-ink-600 bg-ink-900 px-3 py-3">
       <div className="min-w-0 max-w-xl"><h3 className="text-sm font-semibold text-ink-100">{INFO[view].title}</h3><p className="mt-1 text-xs leading-relaxed text-ink-300">{INFO[view].description}</p></div>
       <div role="group" aria-label="Schematic zoom controls" className="flex flex-wrap items-center gap-1">
         <Button size="xs" aria-label="Zoom out schematic" disabled={scale <= 0.050001} onClick={() => changeZoom(1 / 1.25)}><Minus size={14} /></Button>
@@ -236,7 +240,7 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       <div data-testid="schematic-stage" className="grid place-items-center" style={{ width: stageWidth, height: stageHeight }}>
       <svg ref={svg} data-testid="engineering-schematic" viewBox={`0 0 ${width} ${height}`} width={width * scale} height={height * scale}
         role="group" aria-label={`${view} schematic. Synthetic geometry; select an asset to inspect its relationships.`} className="block max-w-none shrink-0">
-        <defs><marker id={marker} viewBox="0 0 10 10" refX={9} refY={5} markerWidth={6} markerHeight={6} orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#8ba6ba" /></marker></defs>
+        <defs><marker id={marker} viewBox="0 0 10 10" refX={9} refY={5} markerWidth={6} markerHeight={6} orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#c3d5e4" /></marker></defs>
         {drawing}
       </svg>
       </div>

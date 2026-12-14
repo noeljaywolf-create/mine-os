@@ -16,7 +16,13 @@ export function defaultPipe(pump: Pump): PipeModel {
 }
 export function effectivePipe(mine: MineDefinition, overrides: ScenarioOverride, sumpId: string, sumps?: Record<string, SumpRuntimeState>): PipeModel {
   const station = mine.pumps.filter(p => p.sumpId === sumpId);
-  const source = mine.sumps.find(s => s.id === sumpId)!;
+  const source = mine.sumps.find(s => s.id === sumpId);
+  // No pump station or no source sump: return an explicitly invalid pipe so
+  // solveStation reports 'invalid' instead of crashing on an undefined asset.
+  // No numerical duty is fabricated from the missing station/sump.
+  if (!station[0] || !source) return { lengthM: 0, diameterM: 0.2, roughnessM: 0.00015,
+    minorK: 6, valveOpen: 1, staticHeadM: Number.NaN, backPressureKpa: 0,
+    destinationSumpId: null, configuration: 'parallel' };
   const pipe = { ...defaultPipe(station[0]), ...overrides.engineering?.pipes?.[sumpId] };
   pipe.minorK += Math.max(0, ...station.map(p => overrides.pumpOverrides?.[p.id]?.suctionK ?? 0));
   pipe.diameterM *= overrides.engineering?.dischargeScale ?? 1;

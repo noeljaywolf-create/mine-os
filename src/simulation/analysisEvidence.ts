@@ -27,7 +27,7 @@ export function recoveryBasis(result: Study, assumptions: Assumptions): Engineer
       { name: 'Value per tonne', value: assumptions.valuePerTonneUSD, unit: 'USD/t', source: 'Effective study assumptions' },
       { name: 'Revenue exposure', value: result.revenueExposureUSD, unit: 'USD', source: 'Deferred tonnes × configured value per tonne; not permanent loss' },
       { name: 'Critical exposure', value: result.exposureHours, unit: 'h', source: 'Sampled critical-storage intervals over the common study horizon' },
-    ], steps: [result.recovery.reason, `Horizon ${((result.end.clock.elapsedSec - result.frames[0].clock.elapsedSec) / 3600).toFixed(3)} h; ${result.frames.length} frames.`,
+    ], steps: [result.recovery.reason, `Horizon ${((result.end.clock.elapsedSec - (result.frames[0]?.clock.elapsedSec ?? result.end.clock.elapsedSec)) / 3600).toFixed(3)} h; ${result.frames.length} frames.`,
       ...result.peakLevels.map(p => `${p.sumpId}: peak ${p.levelM} m.`), ...result.violations.map(v => `Constraint: ${v}`),
       'Fastest ranking excludes baseline/no-action, infeasible and unconfirmed candidates. Ties use estimated cost, then stable candidate ID. Configured repair delay is not the recovery objective.'],
     sensitivity: 'Recovery is sampled and right-censored if unconfirmed. Compare ±20% inflow runs; restored electricity alone does not establish recovered throughput.' };

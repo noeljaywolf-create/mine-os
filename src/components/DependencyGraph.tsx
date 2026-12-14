@@ -40,22 +40,22 @@ const STATUS_STROKE: Record<AssetStatus, string> = {
 };
 
 const STATUS_FILL: Record<AssetStatus, string> = {
-  operational: 'rgba(30,158,90,0.08)',
-  degraded: 'rgba(217,138,11,0.12)',
-  failed: 'rgba(211,63,63,0.16)',
-  blocked: 'rgba(211,63,63,0.16)',
-  exposed: 'rgba(217,138,11,0.1)',
-  standby: 'rgba(43,179,214,0.1)',
-  offline: 'rgba(58,70,88,0.14)',
+  operational: '#12251b',
+  degraded: '#2b2110',
+  failed: '#33161a',
+  blocked: '#33161a',
+  exposed: '#2b2110',
+  standby: '#10242e',
+  offline: '#1a2333',
 };
 
 function AssetNodeView({ data }: NodeProps<AssetNode>) {
   return (
     <div
       className={cx(
-        'min-h-[112px] w-[212px] rounded-md border bg-ink-850/95 px-3 py-2 shadow-panel transition-opacity',
+        'min-h-[112px] w-[212px] rounded-md border bg-ink-850 px-3 py-2 shadow-panel transition-opacity',
         data.selected ? 'ring-1 ring-signal-cyanBright' : '',
-        data.dimmed ? 'opacity-30' : 'opacity-100',
+        data.dimmed ? 'opacity-60' : 'opacity-100',
       )}
       style={{ borderColor: STATUS_STROKE[data.status], background: STATUS_FILL[data.status] }}
     >
@@ -149,7 +149,7 @@ export function DependencyGraph({
       return {
         id: asset.id,
         type: 'asset' as const,
-        position: positions.get(asset.id)!,
+        position: positions.get(asset.id) ?? { x: 0, y: 0 },
         sourcePosition: Position.Right,
         targetPosition: Position.Left,
         data: {
@@ -174,7 +174,7 @@ export function DependencyGraph({
         const targetState = derived.assetStates[dep.to];
         const failed = sourceState?.status === 'failed' || sourceState?.status === 'blocked';
         const degraded = sourceState?.status === 'degraded' || targetState?.status === 'degraded';
-        const color = failed ? '#D33F3F' : degraded ? '#D98A0B' : dep.criticality >= 4 ? '#3A4658' : '#2C3748';
+        const color = failed ? '#D33F3F' : degraded ? '#D98A0B' : dep.criticality >= 4 ? '#8aa5be' : '#5a7a99';
         const related = !focusId || dep.from === focusId || dep.to === focusId;
         return {
           id: dep.id,
@@ -184,8 +184,8 @@ export function DependencyGraph({
           animated: failed,
           style: {
             stroke: color,
-            strokeWidth: dep.criticality >= 4 ? 1.3 : 1,
-            opacity: related ? (failed ? 0.95 : 0.7) : 0.15,
+            strokeWidth: dep.criticality >= 4 ? 2 : 1.5,
+            opacity: related ? (failed ? 1 : 0.9) : 0.35,
           },
           markerEnd: { type: 'arrowclosed' as const, width: 10, height: 10, color },
         };
@@ -213,12 +213,12 @@ export function DependencyGraph({
           selectAsset({ assetId: node.id });
           onSelect?.(node.id);
         }}
-        className="bg-ink-950/40"
+        className="bg-ink-950"
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="rgba(148,163,184,0.16)" />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#2c3748" />
         <Controls showInteractive={false} position="bottom-right" />
       </ReactFlow>
-      <div className="pointer-events-none absolute left-2 top-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/80 px-2 py-1">
+      <div className="pointer-events-none absolute left-2 top-2 rounded-[2px] border border-ink-600 bg-ink-900 px-2 py-1">
         <span className="label-micro text-ink-400">Equipment connections · use + to zoom · not a mine survey</span>
       </div>
     </div>

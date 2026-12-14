@@ -35,7 +35,9 @@ import {
   formatTimestamp,
   formatVolume,
 } from '../domain/units';
-import type { EvidenceRef, PumpMode } from '../domain/types';
+import type { EvidenceRef, Incident, PumpMode } from '../domain/types';
+
+const EMPTY_INCIDENTS: Incident[] = [];
 
 export function AssetInspector({ assetId, embedded }: { assetId?: string | null; embedded?: boolean }) {
   const selection = useMineStore((s) => s.selection.assetId);
@@ -56,7 +58,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
 
   const asset = mine.assets.find((a) => a.id === id);
   const state = asset ? derived.assetStates[asset.id] : undefined;
-  const incidents = useMineStore((s) => s.runs[s.activeScenarioId].incidents);
+  const incidents = useMineStore((s) => (s.runs[s.activeScenarioId] ?? s.runs[s.scenarios[0]?.id ?? ''])?.incidents ?? EMPTY_INCIDENTS);
 
   const relatedIncidents = useMemo(
     () => incidents.filter((incident) => incident.rootAssetId === id || incident.affectedAssetIds.includes(id ?? '')),
@@ -139,7 +141,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
   const primarySeries = sensorsForAsset.length > 0 ? run.telemetry[sensorsForAsset[0].id] ?? [] : [];
 
   return (
-    <div className={cx('flex h-full flex-col', embedded ? '' : 'bg-ink-900/95')}>
+    <div className={cx('flex h-full flex-col', embedded ? '' : 'bg-ink-900')}>
       <div className="flex flex-wrap gap-2 p-2"><EngineeringBasis assetId={asset.id} />{pump && <Link to="/app/engineering?view=hydraulics" className="text-xs text-signal-cyanBright">Open interactive pump model →</Link>}</div>
       <header className="flex shrink-0 items-start justify-between gap-2 border-b border-[color:var(--hairline)] px-3.5 py-3">
         <div className="min-w-0">
@@ -316,7 +318,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
                 const series = run.telemetry[sensor.id] ?? [];
                 const values = series.map((p) => p.value);
                 return (
-                  <div key={sensor.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2 py-1.5">
+                  <div key={sensor.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-[11px] text-ink-200">{sensor.name}</span>
                       <Badge
@@ -374,7 +376,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
               <button
                 key={dep.id}
                 onClick={() => selectAsset({ assetId: dep.from })}
-                className="flex w-full items-center gap-1.5 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2 py-1 text-left hover:border-ink-500"
+                className="flex w-full items-center gap-1.5 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1 text-left hover:border-ink-500"
               >
                 <ArrowUpRight size={11} className="text-ink-400" />
                 <span className="truncate font-mono text-[10px] text-ink-300">{dep.from}</span>
@@ -386,7 +388,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
               <button
                 key={dep.id}
                 onClick={() => selectAsset({ assetId: dep.to })}
-                className="flex w-full items-center gap-1.5 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2 py-1 text-left hover:border-ink-500"
+                className="flex w-full items-center gap-1.5 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1 text-left hover:border-ink-500"
               >
                 <ArrowDownRight size={11} className="text-ink-400" />
                 <span className="truncate font-mono text-[10px] text-ink-300">{dep.to}</span>
@@ -405,7 +407,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
                 <button
                   key={incident.id}
                   onClick={() => useMineStore.getState().selectAsset({ incidentId: incident.id })}
-                  className="flex w-full items-center gap-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2 py-1.5 text-left hover:border-ink-500"
+                  className="flex w-full items-center gap-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1.5 text-left hover:border-ink-500"
                 >
                   <AlertTriangle size={11} className={incident.severity === 'critical' ? 'text-signal-red' : 'text-signal-amber'} />
                   <span className="truncate text-[11px] text-ink-200">{incident.title}</span>

@@ -141,7 +141,7 @@ export function Governance() {
               </thead>
               <tbody>
                 {MATRIX.map((capability) => (
-                  <tr key={capability} className="hover:bg-ink-800/50">
+                  <tr key={capability} className="hover:bg-ink-800">
                     <Td className="whitespace-nowrap text-[10px] text-ink-300">{CAPABILITY_LABELS[capability]}</Td>
                     {ROLES.map((item) => {
                       const allowed = hasCapability(item.id, capability);

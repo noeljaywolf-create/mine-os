@@ -43,8 +43,8 @@ export function OperationsDesk() {
   const exportSummary = () => {
     const lines = ['MINE OS — SIMULATION HANDOVER', `Scenario: ${scenario.name}`, `Simulation time: ${(world.clock.elapsedSec / 3600).toFixed(2)} hours`,
       'Synthetic estimates only. Not a live mine record or operating instruction.', '', 'WATER',
-      ...ctx.mine.sumps.map(s => `${s.name}: ${world.sumps[s.id].levelM.toFixed(2)} m; ${(world.sumps[s.id].fillRatio * 100).toFixed(0)}% full`),
-      '', 'PUMPS', ...ctx.mine.pumps.filter(p => p.installed !== false || settings.additionalStandby).map(p => `${p.name}: ${world.pumps[p.id].mode}; ${world.pumps[p.id].flowM3h.toFixed(1)} m³/h`),
+      ...ctx.mine.sumps.map(s => { const ss = world.sumps[s.id]; return ss ? `${s.name}: ${ss.levelM.toFixed(2)} m; ${(ss.fillRatio * 100).toFixed(0)}% full` : `${s.name}: state unavailable`; }),
+      '', 'PUMPS', ...ctx.mine.pumps.filter(p => p.installed !== false || settings.additionalStandby).map(p => { const ps = world.pumps[p.id]; return ps ? `${p.name}: ${ps.mode}; ${ps.flowM3h.toFixed(1)} m³/h` : `${p.name}: state unavailable`; }),
       '', `Generator: ${settings.backupConnected ? 'connected' : 'disconnected'}; ${settings.generatorAvailable === false ? 'unavailable' : 'available'}; switching ${settings.switchingApproved ? 'approved in scenario' : 'not approved in scenario'}; ${settings.backupCapacityKw ?? 250} kW configured`,
       `Pumping power: ${total(world.pumps, 'powerKw').toFixed(1)} kW`, `Pumping energy since scenario start: ${Object.values(world.pumps).reduce((sum, p) => sum + (p.energyKwh ?? 0), 0).toFixed(1)} kWh`,
       `Estimated plant rate: ${derived.plantRateTph.toFixed(1)} t/h`, `Open simulated incidents: ${incidents.filter(i => i.state !== 'closed' && i.state !== 'resolved').length}`,
@@ -62,9 +62,9 @@ export function OperationsDesk() {
         <section aria-label="Simulated pump controls"><h3 className="font-semibold text-ink-100">Pumps</h3>
           <div className="mt-2 space-y-2">{ctx.mine.pumps.filter(p => p.installed !== false || settings.additionalStandby).map(p => {
             const state = world.pumps[p.id];
-            return <div key={p.id} className="rounded border border-ink-700 p-3">
-              <div className="flex flex-wrap justify-between gap-2"><strong>{p.name}</strong><span>{state.mode} · {state.flowM3h.toFixed(1)} m³/h · {state.powerKw.toFixed(1)} kW</span></div>
-              <div className="mt-2 flex flex-wrap gap-2">{(['running', 'standby', 'stopped'] as const).map(mode => <Button key={mode} size="xs" onClick={() => { setMessage(''); setChange({ kind: 'pump', id: p.id, mode }); }}>{mode === 'running' ? 'Preview start' : mode === 'stopped' ? 'Preview stop' : 'Preview standby'}</Button>)}</div>
+            return <div key={p.id} className="rounded border border-ink-600 bg-ink-850 p-3">
+              <div className="flex flex-wrap justify-between gap-2"><strong>{p.name}</strong><span>{state ? `${state.mode} · ${state.flowM3h.toFixed(1)} m³/h · ${state.powerKw.toFixed(1)} kW` : 'state unavailable'}</span></div>
+              <div className="mt-2 flex flex-wrap gap-2">{(['running', 'standby', 'stopped'] as const).map(mode => <Button key={mode} size="xs" disabled={!state} onClick={() => { setMessage(''); setChange({ kind: 'pump', id: p.id, mode }); }}>{mode === 'running' ? 'Preview start' : mode === 'stopped' ? 'Preview stop' : 'Preview standby'}</Button>)}</div>
             </div>;
           })}</div>
         </section>
@@ -74,11 +74,11 @@ export function OperationsDesk() {
           <Button size="xs" onClick={() => { setMessage(''); setChange({ kind: 'generator', connected: !!settings.backupConnected, approved: !!settings.switchingApproved, available: settings.generatorAvailable !== false, capacity: settings.backupCapacityKw ?? 250 }); }}>Preview generator settings</Button>
         </section>
         <section><h3 className="font-semibold text-ink-100">Water outlook</h3><p className="text-xs text-ink-300">Estimates use the current synthetic inputs; they are not guarantees.</p>
-          <ul className="mt-2 space-y-1">{ctx.mine.sumps.map(s => <li key={s.id}>{s.name}: {world.sumps[s.id].levelM.toFixed(2)} m · {!forecasts?.[s.id] ? 'forecast loading' : !forecasts[s.id].points.length ? 'forecast unavailable' : forecasts[s.id].timeToCriticalHours != null ? `estimated critical level in ${forecasts[s.id].timeToCriticalHours!.toFixed(1)} h` : 'no critical level projected in the forecast window'}</li>)}</ul>
+          <ul className="mt-2 space-y-1">{ctx.mine.sumps.map(s => { const ss = world.sumps[s.id]; return <li key={s.id}>{s.name}: {ss ? `${ss.levelM.toFixed(2)} m` : 'state unavailable'} · {!forecasts?.[s.id] ? 'forecast loading' : !forecasts[s.id].points.length ? 'forecast unavailable' : forecasts[s.id].timeToCriticalHours != null ? `estimated critical level in ${forecasts[s.id].timeToCriticalHours!.toFixed(1)} h` : 'no critical level projected in the forecast window'}</li>; })}</ul>
           <Link className="text-signal-cyanBright underline" to="/app/dewatering">See water forecasts and assumptions</Link>
         </section></div>
       </div>
-      {change && <section aria-label="Preview simulation change" className="rounded border border-signal-cyan/50 bg-ink-900 p-3 space-y-2"><h3 className="font-semibold text-ink-100">Review before applying</h3>
+      {change && <section aria-label="Preview simulation change" className="rounded border border-signal-cyan bg-ink-850 p-3 space-y-2"><h3 className="font-semibold text-ink-100">Review before applying</h3>
         {change.kind === 'pump' ? <p>{ctx.mine.pumps.find(p => p.id === change.id)?.name}: set to {change.mode}.</p> : <div className="flex flex-wrap items-center gap-3">
           <label><input type="checkbox" checked={change.available} onChange={e => setChange({ ...change, available: e.target.checked })} /> Available</label>
           <label><input type="checkbox" checked={change.connected} onChange={e => setChange({ ...change, connected: e.target.checked })} /> Connected</label>

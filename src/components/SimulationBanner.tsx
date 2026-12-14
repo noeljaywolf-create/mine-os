@@ -35,7 +35,7 @@ export function SimulationBanner() {
         </span>
         <Link
           to="/app/governance"
-          className="flex items-center gap-1 rounded-[2px] border border-signal-amber/40 px-1.5 py-[1px] font-mono text-[9px] uppercase tracking-[0.12em] text-signal-amber hover:bg-signal-amber/10"
+          className="flex items-center gap-1 rounded-[2px] border border-signal-amber px-1.5 py-[1px] font-mono text-[9px] uppercase tracking-[0.12em] text-signal-amber hover:bg-ink-800"
         >
           <ShieldAlert size={10} />
           Safety & mode

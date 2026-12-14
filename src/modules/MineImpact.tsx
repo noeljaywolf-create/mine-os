@@ -124,9 +124,9 @@ export function MineImpact() {
                   const definition = mine.zones.find((item) => item.id === zone.zoneId);
                   return definition?.governedBySumpIds.includes(sump.id);
                 });
-                if (affected.length === 0) return null;
+                if (!state || affected.length === 0) return null;
                 return (
-                  <div key={sump.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/40 px-2.5 py-2">
+                  <div key={sump.id} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2.5 py-2">
                     <div className="flex items-center gap-1.5">
                       <Mountain size={11} className="text-ink-500" />
                       <button onClick={() => selectAsset({ assetId: sump.id, sumpId: sump.id })} className="text-[11px] text-ink-100 hover:text-signal-cyanBright">
@@ -163,7 +163,7 @@ export function MineImpact() {
               </thead>
               <tbody>
                 {analytics.zones.map((zone) => (
-                  <tr key={zone.zoneId} className="hover:bg-ink-800/50">
+                  <tr key={zone.zoneId} className="hover:bg-ink-800">
                     <Td>
                       <button onClick={() => selectAsset({ assetId: zone.zoneId })} className="text-left hover:text-signal-cyanBright">
                         {zone.zoneName}

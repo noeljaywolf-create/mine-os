@@ -54,7 +54,7 @@ export function EngineeringConfig() {
   const setAssumption = useMineStore(s => s.setAssumption);
   const [selected, setSelected] = useState(PROFILES[0].id);
   const [msg, setMsg] = useState('');
-  const profile = useMemo(() => PROFILES.find(p => p.id === selected)!, [selected]);
+  const profile = useMemo(() => PROFILES.find(p => p.id === selected) ?? PROFILES[0], [selected]);
   const data = profile.data as any;
   const eng = data.engineering || {};
   const buildProfiles = (commissioningBuild as any).buildProfiles || {};

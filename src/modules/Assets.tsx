@@ -127,7 +127,7 @@ export function Assets() {
                   <tr
                     key={asset.id}
                     onClick={() => selectAsset({ assetId: asset.id })}
-                    className={cx('cursor-pointer hover:bg-ink-800/60', asset.id === selection && 'bg-ink-800/80')}
+                    className={cx('cursor-pointer hover:bg-ink-800', asset.id === selection && 'bg-ink-800')}
                   >
                     <Td>
                       <div className="text-[11.5px] text-ink-100">{asset.name}</div>

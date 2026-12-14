@@ -87,7 +87,7 @@ export function DigitalTwin() {
               className={cx(
                 'rounded-[2px] border px-1.5 py-[2px] font-mono text-[9px] uppercase tracking-[0.1em]',
                 systems.includes(system)
-                  ? 'border-signal-cyan/40 bg-signal-cyan/10 text-signal-cyanBright'
+                  ? 'border-signal-cyan bg-ink-800 text-signal-cyanBright'
                   : 'border-[color:var(--hairline)] text-ink-500 hover:text-ink-300',
               )}
             >
@@ -137,7 +137,7 @@ export function DigitalTwin() {
                   <button
                     key={`${cascade.sourceId}-${cascade.targetId}-${cascade.depth}`}
                     onClick={() => selectAsset({ assetId: cascade.targetId })}
-                    className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/60 px-2 py-1.5 text-left hover:border-ink-500"
+                    className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1.5 text-left hover:border-ink-500"
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="truncate font-mono text-[10px] text-ink-200">{cascade.path.join(' → ')}</span>
@@ -164,7 +164,7 @@ export function DigitalTwin() {
                   <button
                     key={asset.id}
                     onClick={() => selectAsset({ assetId: asset.id })}
-                    className="block w-full px-3 py-1.5 text-left hover:bg-ink-800/60"
+                    className="block w-full px-3 py-1.5 text-left hover:bg-ink-800"
                   >
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-[11px] text-ink-100">{asset.name}</span>
@@ -206,7 +206,7 @@ export function DigitalTwin() {
           </thead>
           <tbody>
             {mine.dependencies.map((dependency) => (
-              <tr key={dependency.id} className="hover:bg-ink-800/50">
+              <tr key={dependency.id} className="hover:bg-ink-800">
                 <Td>
                   <button onClick={() => selectAsset({ assetId: dependency.from })} className="font-mono text-[10.5px] hover:text-signal-cyanBright">
                     {dependency.from}

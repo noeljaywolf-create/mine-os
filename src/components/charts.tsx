@@ -32,7 +32,7 @@ export function trendOption(args: {
     tooltip: {
       trigger: 'axis',
       ...tooltipStyle(),
-      axisPointer: { type: 'line', lineStyle: { color: 'rgba(148,163,184,0.35)' } },
+      axisPointer: { type: 'line', lineStyle: { color: '#64748B', width: 1.5 } },
     },
     xAxis: {
       type: 'category',
@@ -64,11 +64,11 @@ export function trendOption(args: {
       smooth: false,
       lineStyle: {
         color: series.color,
-        width: series.width ?? 1.4,
+        width: series.width ?? 2.4,
         type: series.dashed ? ('dashed' as const) : ('solid' as const),
       },
       itemStyle: { color: series.color },
-      areaStyle: series.area ? { color: series.color, opacity: 0.08 } : undefined,
+      areaStyle: series.area ? { color: series.color, opacity: 0.25 } : undefined,
       markLine: series === args.series[0] && args.markLines
         ? {
             silent: true,
@@ -137,7 +137,7 @@ export function barOption(args: {
       stack: args.stacked ? 'total' : undefined,
       data: series.data,
       barMaxWidth: 22,
-      itemStyle: { color: series.color, opacity: 0.85 },
+      itemStyle: { color: series.color },
       emphasis: { itemStyle: { opacity: 1 } },
     })),
   };
@@ -221,7 +221,7 @@ export function forecastOption(args: {
         stack: 'band',
         symbol: 'none',
         lineStyle: { opacity: 0 },
-        areaStyle: { color, opacity: args.showBand === false ? 0 : 0.14 },
+        areaStyle: { color, opacity: args.showBand === false ? 0 : 0.3 },
         silent: true,
         z: 1,
       },
@@ -230,7 +230,7 @@ export function forecastOption(args: {
         type: 'line',
         data: high,
         symbol: 'none',
-        lineStyle: { color, width: 1, type: 'dashed', opacity: 0.5 },
+        lineStyle: { color, width: 1.8, type: 'dashed', opacity: 1 },
         z: 2,
       },
       {
@@ -238,8 +238,8 @@ export function forecastOption(args: {
         type: 'line',
         data: level,
         symbol: 'none',
-        lineStyle: { color, width: 1.8 },
-        areaStyle: { color, opacity: 0.05 },
+        lineStyle: { color, width: 2.8 },
+        areaStyle: { color, opacity: 0.2 },
         z: 3,
         markLine: {
           silent: true,
@@ -278,7 +278,7 @@ export function gaugeOption(args: {
         axisLine: {
           lineStyle: {
             width: 6,
-            color: (args.thresholds ?? [{ value: args.max, color: 'rgba(148,163,184,0.18)' }]).map((t) => [t.value / args.max, t.color]),
+            color: (args.thresholds ?? [{ value: args.max, color: '#2C3748' }]).map((t) => [t.value / args.max, t.color]),
           },
         },
         pointer: { show: false },

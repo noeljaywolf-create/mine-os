@@ -35,7 +35,7 @@ export function Energy() {
   const historyLength = Math.min(...powerSensors.map((sensor) => (run.telemetry[sensor.id] ?? []).length));
   const categories =
     Number.isFinite(historyLength) && historyLength > 0
-      ? (run.telemetry[powerSensors[0].id] ?? []).slice(-historyLength).map((point) => Number((point.simSec / 3600).toFixed(2)))
+      ? (run.telemetry[powerSensors[0]?.id ?? ''] ?? []).slice(-historyLength).map((point) => Number((point.simSec / 3600).toFixed(2)))
       : [];
   const loadSeries = categories.map((_, index) =>
     powerSensors.reduce((sum, sensor) => sum + ((run.telemetry[sensor.id] ?? [])[Math.max(0, (run.telemetry[sensor.id] ?? []).length - historyLength + index)]?.value ?? 0), 0),
@@ -177,7 +177,7 @@ export function Energy() {
               {analytics.pumpPerformance.map((row) => {
                 const energy = analytics.energy.byPump.find((item) => item.pumpId === row.pumpId);
                 return (
-                  <tr key={row.pumpId} className="hover:bg-ink-800/50">
+                  <tr key={row.pumpId} className="hover:bg-ink-800">
                     <Td>
                       <button onClick={() => selectAsset({ assetId: row.pumpId })} className="text-left hover:text-signal-cyanBright">
                         {row.pumpName}

@@ -1,0 +1,116 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { useMineStore } from '../store/mineStore';
+import { effectivePipe, solveStation } from '../simulation/hydraulics';
+import { emptyOverrides } from '../simulation/scenarios';
+import { engineeringBasis } from '../simulation/engineeringEvidence';
+import { forecastAllSumps } from '../simulation/forecast';
+import { buildAnalytics } from '../simulation/analytics';
+import { investigate } from '../simulation/diagnostics';
+import { MINE } from '../data/mine';
+import { HydraulicAnalyser } from '../components/HydraulicAnalyser';
+import { EngineeringSchematic } from '../components/EngineeringSchematic';
+import type { EngineContext } from '../simulation/engine';
+
+// jsdom lacks these layout APIs used by the schematic viewport effect.
+class FakeResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+(globalThis as any).ResizeObserver = (globalThis as any).ResizeObserver ?? FakeResizeObserver;
+if (!Element.prototype.scrollTo) Element.prototype.scrollTo = () => {};
+
+describe('empty mine core (synthetic demo data off) never crashes on missing ids', () => {
+  beforeAll(() => {
+    useMineStore.getState().setDemoDataEnabled(false);
+  });
+  afterAll(() => {
+    useMineStore.getState().setDemoDataEnabled(true);
+  });
+
+  it('builds an empty core whose scenario/run/derived accessors stay defined', () => {
+    const state = useMineStore.getState();
+    expect(state.mine.pumps).toHaveLength(0);
+    expect(state.mine.sumps).toHaveLength(0);
+    expect(state.mine.zones).toHaveLength(0);
+    expect(state.getScenario()).toBeDefined();
+    expect(state.getScenario().id).toBeTruthy();
+    expect(state.getRun()).toBeDefined();
+    expect(() => state.getDerived()).not.toThrow();
+    // Stale scenario ids resolve to an existing scenario instead of undefined.
+    state.switchScenario('scn-does-not-exist');
+    expect(state.getScenario()).toBeDefined();
+    expect(state.getScenario('scn-does-not-exist')).toBeDefined();
+  });
+
+  it('clears stale selection when the demo mine is removed', () => {
+    const state = useMineStore.getState();
+    state.setDemoDataEnabled(true);
+    state.selectAsset({ assetId: 'pmp-201', sumpId: 'smp-201', incidentId: 'inc-1' });
+    expect(useMineStore.getState().selection.assetId).toBe('pmp-201');
+    state.setDemoDataEnabled(false);
+    expect(useMineStore.getState().selection).toEqual({ assetId: null, incidentId: null, sumpId: null });
+  });
+
+  it('reports an invalid hydraulic pipe instead of reading liftHeadM of undefined', () => {
+    const state = useMineStore.getState();
+    const pipe = effectivePipe(state.mine, emptyOverrides(), 'smp-201', {});
+    expect(Number.isNaN(pipe.staticHeadM)).toBe(true);
+    // No pumps at all: unavailable. A pump against the invalid pipe: invalid inputs.
+    expect(solveStation([], pipe).status).toBe('unavailable');
+    expect(solveStation([{ ratedFlowM3h: 100, ratedHeadM: 50, efficiency: 0.7, speedRatio: 1, health: 1, curveScale: 1 }], pipe).status).toBe('invalid');
+  });
+
+  it('returns insufficient-capability evidence for ids absent from the displayed world', () => {
+    const state = useMineStore.getState();
+    const scenario = state.getScenario();
+    const world = state.getRun().world;
+    // Empty mine: pump/sump/zone/feeder definitions do not exist at all.
+    for (const id of ['pmp-201', 'smp-201', 'zone-north', 'fdr-01']) {
+      const basis = engineeringBasis(state.mine, scenario, world, id);
+      expect(basis.title).toBe('Insufficient model capability');
+    }
+    // Mismatched world: definitions exist in MINE but have no state in the empty world.
+    for (const id of ['fdr-01', 'smp-201', 'zone-north']) {
+      const basis = engineeringBasis(MINE, scenario, world, id);
+      expect(basis.title).toBe('Insufficient model capability');
+    }
+  });
+
+  it('forecasts and analytics over an empty mine return empty collections', () => {
+    const state = useMineStore.getState();
+    const ctx: EngineContext = { mine: state.mine, graph: state.graph, assumptions: state.getAssumptions() };
+    const scenario = state.getScenario();
+    const world = state.getRun().world;
+    const derived = state.getDerived();
+    expect(forecastAllSumps({ ctx, scenario, world, derived })).toEqual({});
+    const analytics = buildAnalytics({ ctx, scenario, world, derived, forecasts: {}, assumptions: ctx.assumptions, incidents: [], includeSensitivity: false });
+    expect(analytics.waterBalance).toEqual([]);
+    expect(analytics.zones).toEqual([]);
+    expect(analytics.pumpPerformance).toEqual([]);
+  });
+
+  it('investigation on a missing pump fails descriptively, not with a raw id TypeError', () => {
+    const state = useMineStore.getState();
+    const ctx: EngineContext = { mine: state.mine, graph: state.graph, assumptions: state.getAssumptions() };
+    expect(() => investigate(ctx, state.getScenario(), state.getRun().world, 'pmp-201', ['flow'])).toThrow(/registered pump/);
+  });
+
+  it('renders the hydraulic laboratory empty state instead of crashing on pump.id', () => {
+    render(<HydraulicAnalyser />);
+    expect(screen.getByText('No pump station loaded')).toBeTruthy();
+  });
+
+  it('renders every engineering schematic view for an empty mine', () => {
+    const state = useMineStore.getState();
+    const world = state.getRun().world;
+    for (const view of ['section', 'electrical', 'hydraulic', 'material'] as const) {
+      const { unmount } = render(
+        <EngineeringSchematic view={view} mine={state.mine} world={world} selection={null} related={new Set()} onSelect={() => {}} />,
+      );
+      expect(screen.getByTestId('engineering-schematic')).toBeTruthy();
+      unmount();
+    }
+  });
+});

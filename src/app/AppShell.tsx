@@ -115,7 +115,7 @@ export function AppShell() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-ink-950 p-4 text-ink-100">
         <div className="w-full max-w-md rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 p-4 shadow-lift">
-          <div className="mb-2 flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-[2px] border border-signal-cyan/40 bg-signal-cyan/10 font-mono text-[11px] font-semibold text-signal-cyanBright">MO</span><div><div className="font-mono text-[11px] uppercase tracking-[0.2em]">Mine OS Pilot Access</div><div className="text-[10px] text-ink-500">Local role-based sign-in (pilot ops). Not enterprise IAM.</div></div></div>
+          <div className="mb-2 flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-[2px] border border-signal-cyan bg-ink-800 font-mono text-[11px] font-semibold text-signal-cyanBright">MO</span><div><div className="font-mono text-[11px] uppercase tracking-[0.2em]">Mine OS Pilot Access</div><div className="text-[10px] text-ink-500">Local role-based sign-in (pilot ops). Not enterprise IAM.</div></div></div>
           <div className="space-y-2">
             <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Operator name</div><input value={loginName} onChange={e => setLoginName(e.target.value)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100" placeholder="e.g. A. Novak" /></label>
             <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Role</div><select value={loginRole} onChange={e => setLoginRole(e.target.value as UserRole)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100">{ROLES.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
@@ -131,13 +131,13 @@ export function AppShell() {
     <div className="flex h-screen flex-col overflow-hidden bg-ink-950 text-ink-100">
       <SimulationBanner />
 
-      <header className="flex h-[50px] shrink-0 items-center gap-2 border-b border-[color:var(--hairline)] bg-ink-900/80 px-2.5">
+      <header className="flex h-[50px] shrink-0 items-center gap-2 border-b border-[color:var(--hairline)] bg-ink-900 px-2.5">
         <IconButton label="Toggle navigation" onClick={() => setNavOpen((open) => !open)} className="lg:hidden">
           <Menu size={15} />
         </IconButton>
 
         <NavLink to="/app" className="flex shrink-0 items-center gap-2 pr-1">
-          <span className="grid h-7 w-7 place-items-center rounded-[2px] border border-signal-cyan/40 bg-signal-cyan/10 font-mono text-[11px] font-semibold tracking-tight text-signal-cyanBright">
+          <span className="grid h-7 w-7 place-items-center rounded-[2px] border border-signal-cyan bg-ink-800 font-mono text-[11px] font-semibold tracking-tight text-signal-cyanBright">
             MO
           </span>
           <span className="hidden leading-none sm:block">
@@ -168,7 +168,7 @@ export function AppShell() {
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
-          <div className="hidden items-center rounded-[2px] border border-[color:var(--hairline)] bg-ink-950/60 p-0.5 md:flex">
+          <div className="hidden items-center rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 p-0.5 md:flex">
             <button
               onClick={() => setRunning(!running)}
               className="flex items-center gap-1 rounded-[1px] px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] text-ink-300 hover:bg-ink-800 hover:text-ink-50"
@@ -224,7 +224,7 @@ export function AppShell() {
                       }}
                       className={cx(
                         'flex w-full items-start gap-2 rounded-[2px] px-1.5 py-1.5 text-left hover:bg-ink-800',
-                        item.id === scenario.id && 'bg-ink-800/70',
+                        item.id === scenario.id && 'bg-ink-800',
                       )}
                     >
                       <span
@@ -290,11 +290,11 @@ export function AppShell() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        {navOpen && <div className="fixed inset-0 z-30 bg-ink-950/70 lg:hidden" onClick={() => setNavOpen(false)} />}
+        {navOpen && <div className="fixed inset-0 z-30 bg-ink-950 lg:hidden" onClick={() => setNavOpen(false)} />}
 
         <aside
           className={cx(
-            'flex w-[212px] shrink-0 flex-col border-r border-[color:var(--hairline)] bg-ink-950/60',
+            'flex w-[212px] shrink-0 flex-col border-r border-[color:var(--hairline)] bg-ink-950',
             'fixed inset-y-0 left-0 z-40 pt-[24px] transition-transform lg:static lg:z-auto lg:translate-x-0 lg:pt-0',
             navOpen ? 'translate-x-0' : '-translate-x-full',
           )}
@@ -373,7 +373,7 @@ export function AppShell() {
 
         {inspectorOpen && (
           <>
-            <div className="fixed inset-0 z-40 bg-ink-950/60 xl:hidden" onClick={() => setInspectorOpen(false)} />
+            <div className="fixed inset-0 z-40 bg-ink-950 xl:hidden" onClick={() => setInspectorOpen(false)} />
             <aside className="fixed inset-y-0 right-0 z-50 w-[336px] max-w-[90vw] border-l border-[color:var(--hairline)] bg-ink-900 shadow-lift xl:static xl:z-auto xl:w-[320px] xl:shadow-none">
               <div className="flex items-center justify-between border-b border-[color:var(--hairline)] px-3 py-1.5 xl:hidden">
                 <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-400">Inspector</span>

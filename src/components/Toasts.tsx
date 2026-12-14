@@ -13,10 +13,10 @@ const ICON = {
 };
 
 const TONE = {
-  info: 'border-signal-blue/40 text-[#9dbcfb]',
-  success: 'border-signal-green/40 text-[#7fd6a4]',
-  warning: 'border-signal-amber/40 text-[#f0bd6a]',
-  error: 'border-signal-red/45 text-[#f29b9b]',
+  info: 'border-signal-blue bg-[#16283f] text-[#bcd2ff]',
+  success: 'border-signal-green bg-[#12301f] text-[#a7e8c3]',
+  warning: 'border-signal-amber bg-[#2e2108] text-[#f5ce8a]',
+  error: 'border-signal-red bg-[#331619] text-[#ffb3b3]',
 };
 
 export function Toasts() {
@@ -45,7 +45,7 @@ export function Toasts() {
               exit={{ opacity: 0, x: 24 }}
               transition={{ duration: 0.18 }}
               className={cx(
-                'pointer-events-auto rounded-[2px] border bg-ink-900/95 px-3 py-2 shadow-lift backdrop-blur',
+                'pointer-events-auto rounded-[2px] border px-3 py-2 shadow-lift',
                 TONE[toast.kind],
               )}
             >

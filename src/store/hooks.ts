@@ -22,12 +22,15 @@ import { useMineStore, type MineState, type ScenarioRun } from './mineStore';
 export function useActiveScenario(): Scenario {
   const scenarioId = useMineStore((s) => s.activeScenarioId);
   const scenarios = useMineStore((s) => s.scenarios);
-  return useMemo(() => scenarios.find((s) => s.id === scenarioId)!, [scenarios, scenarioId]);
+  // Invariant: at least one scenario always exists (synthetic, pilot, or empty core).
+  // Fall back to the baseline/first scenario rather than returning undefined if
+  // activeScenarioId is ever stale after a mine/scenario replacement.
+  return useMemo(() => scenarios.find((s) => s.id === scenarioId) ?? scenarios.find((s) => s.isBaseline) ?? scenarios[0]!, [scenarios, scenarioId]);
 }
 
 export function useRun(): ScenarioRun {
   const scenarioId = useMineStore((s) => s.activeScenarioId);
-  const run = useMineStore((s) => s.runs[s.activeScenarioId]);
+  const run = useMineStore((s) => s.runs[s.activeScenarioId] ?? s.runs[s.scenarios[0]?.id ?? ''] ?? Object.values(s.runs)[0]!);
   const replay = useMineStore(s => s.replayActive);
   const replayIndex = useMineStore(s => s.replayIndex);
   return useMemo(() => {
@@ -44,13 +47,17 @@ export function useWorld(): WorldState {
 }
 
 export function useIncidents(): Incident[] {
-  return useMineStore((s) => s.replayActive ? s.runs[s.activeScenarioId].frames[s.replayIndex]?.incidents ?? s.runs[s.activeScenarioId].incidents : s.runs[s.activeScenarioId].incidents);
+  return useMineStore((s) => {
+    const run = s.runs[s.activeScenarioId] ?? s.runs[s.scenarios[0]?.id ?? ''] ?? Object.values(s.runs)[0];
+    if (!run) return [];
+    return s.replayActive ? run.frames[s.replayIndex]?.incidents ?? run.incidents : run.incidents;
+  });
 }
 
 export function useReplayFrame() {
   const replayActive = useMineStore((s) => s.replayActive);
   const replayIndex = useMineStore((s) => s.replayIndex);
-  const frames = useMineStore((s) => s.runs[s.activeScenarioId].frames);
+  const frames = useMineStore((s) => (s.runs[s.activeScenarioId] ?? s.runs[s.scenarios[0]?.id ?? ''] ?? Object.values(s.runs)[0])?.frames ?? []);
   const frame = replayActive ? frames[replayIndex] : undefined;
   return { replayActive, replayIndex, frames, frame };
 }

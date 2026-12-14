@@ -22,6 +22,7 @@ import { useMineStore } from '../store/mineStore';
 
 import { formatDurationHours, formatLevel } from '../domain/units';
 import { EngineeringBasis } from '../components/EngineeringBasis';
+import { NoDataState } from '../components/NoDataState';
 import { forecastBasis } from '../simulation/analysisEvidence';
 
 export function Forecast() {
@@ -31,15 +32,24 @@ export function Forecast() {
   const assumptions = useAssumptions();
   const run = useRun();
   const selectAsset = useMineStore((s) => s.selectAsset);
-  const [sumpId, setSumpId] = useState(mine.sumps[1]?.id ?? mine.sumps[0].id);
+  const [sumpId, setSumpId] = useState(mine.sumps[1]?.id ?? mine.sumps[0]?.id ?? '');
 
-  const sump = mine.sumps.find((item) => item.id === sumpId)!;
-  const forecast = forecasts[sumpId];
+  const sump = mine.sumps.find((item) => item.id === sumpId) ?? mine.sumps[0];
+  const forecast = sump ? forecasts[sump.id] : undefined;
   const degradedCount = Object.values(forecasts).filter((item) => item.degradedByInstrumentation).length;
   const earliest = [...mine.sumps]
     .map((item) => ({ sump: item, forecast: forecasts[item.id] }))
-    .filter((row) => row.forecast.timeToCriticalHours != null)
-    .sort((a, b) => (a.forecast.timeToCriticalHours ?? 0) - (b.forecast.timeToCriticalHours ?? 0))[0];
+    .filter((row) => row.forecast?.timeToCriticalHours != null)
+    .sort((a, b) => (a.forecast?.timeToCriticalHours ?? 0) - (b.forecast?.timeToCriticalHours ?? 0))[0];
+
+  if (!sump || !forecast) {
+    return (
+      <div>
+        <ModuleHeader module={MODULE_BY_ID.forecast}><span className="text-2xs text-ink-300">No forecast data loaded</span></ModuleHeader>
+        <NoDataState title="No forecast data loaded" detail="This view needs at least one sump with a computed forecast. Enable Synthetic demo data in Telemetry & Integrations, load a pilot bundle, or connect a live gateway, then return here. No crossing time is inferred from absent equipment." />
+      </div>
+    );
+  }
 
   const heatmapData: Array<[number, number, number]> = [];
   analytics.sensitivity.forEach((point, x) => {
@@ -85,7 +95,7 @@ export function Forecast() {
         <MetricCell>
           <Metric
             label="Mean forecast confidence"
-            value={`${(Object.values(forecasts).reduce((sum, item) => sum + item.confidence, 0) / mine.sumps.length * 100).toFixed(0)}%`}
+            value={`${(Object.values(forecasts).reduce((sum, item) => sum + item.confidence, 0) / Math.max(1, mine.sumps.length) * 100).toFixed(0)}%`}
             hint="discounted by tag freshness"
             tone={degradedCount ? 'amber' : 'green'}
           />
@@ -93,7 +103,7 @@ export function Forecast() {
         <MetricCell>
           <Metric
             label="Widest band at horizon"
-            value={`±${Math.max(...mine.sumps.map((item) => forecasts[item.id].thresholdCrossings.at(-1)?.uncertaintyPct ?? 0)).toFixed(0)}%`}
+            value={`±${Math.max(...mine.sumps.map((item) => forecasts[item.id]?.thresholdCrossings.at(-1)?.uncertaintyPct ?? 0)).toFixed(0)}%`}
             hint="modelled envelope, not a statistical CI"
             tone="neutral"
           />
@@ -114,8 +124,8 @@ export function Forecast() {
                     onClick={() => { setSumpId(item.id); selectAsset({ assetId: item.id, sumpId: item.id }); }}
                     className={cx(
                       'rounded-[2px] border px-1.5 py-[2px] font-mono text-[9px] uppercase tracking-[0.1em]',
-                      item.id === sumpId
-                        ? 'border-signal-cyan/50 bg-signal-cyan/10 text-signal-cyanBright'
+                      item.id === sump.id
+                        ? 'border-signal-cyan bg-ink-800 text-signal-cyanBright'
                         : 'border-[color:var(--hairline)] text-ink-500 hover:text-ink-300',
                     )}
                   >
@@ -243,7 +253,7 @@ export function Forecast() {
             </thead>
             <tbody>
               {analytics.reliability.map((row) => (
-                <tr key={row.pumpId} className="hover:bg-ink-800/50">
+                <tr key={row.pumpId} className="hover:bg-ink-800">
                   <Td>
                     <button onClick={() => selectAsset({ assetId: row.pumpId })} className="text-left hover:text-signal-cyanBright">
                       {row.pumpName}

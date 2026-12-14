@@ -83,7 +83,7 @@ export function Alerts() {
                 <thead><tr><Th>Rule</Th><Th>Condition</Th><Th></Th></tr></thead>
                 <tbody>
                   {rules.map(r => (
-                    <tr key={r.id} className="hover:bg-ink-800/50">
+                    <tr key={r.id} className="hover:bg-ink-800">
                       <Td className="text-[10px]"><div className="flex items-center gap-1.5"><span className={cx('h-1.5 w-1.5 rounded-full', r.enabled ? 'bg-signal-green' : 'bg-ink-600')} />{r.name}</div><div className="text-[9px] text-ink-500">{r.severity}</div></Td>
                       <Td className="font-mono text-[9px] text-ink-400">{r.targetId} {r.metric} {r.operator} {String(r.threshold)}</Td>
                       <Td align="right"><div className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={() => setDraft(r)}>Edit</Button><Button size="sm" variant="ghost" onClick={() => remove(r.id)}><Trash2 size={12} /></Button></div></Td>

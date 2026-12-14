@@ -42,7 +42,7 @@ export function Production() {
         actions={
           <>
             <Link to="/app/impact" className="text-[10px] text-ink-400 hover:text-ink-100">impact overview →</Link>
-            <Link to="/app/scenarios" className="inline-flex items-center gap-1 rounded-[2px] border border-signal-amber/40 bg-signal-amber/10 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-amber">
+            <Link to="/app/scenarios" className="inline-flex items-center gap-1 rounded-[2px] border border-signal-amber bg-ink-800 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-signal-amber">
               Test recovery <ArrowRight size={10} />
             </Link>
           </>
@@ -112,7 +112,7 @@ export function Production() {
                 {analytics.zones.map((zone) => {
                   const definition = mine.zones.find((item) => item.id === zone.zoneId);
                   return (
-                    <tr key={zone.zoneId} className="hover:bg-ink-800/50">
+                    <tr key={zone.zoneId} className="hover:bg-ink-800">
                       <Td>
                         <button onClick={() => selectAsset({ assetId: zone.zoneId })} className="text-left hover:text-signal-cyanBright">
                           {zone.zoneName}
@@ -154,7 +154,7 @@ export function Production() {
                     .map((sumpId) => ({ sumpId, forecast: forecasts[sumpId] }))
                     .sort((a, b) => (b.forecast?.timeToCriticalHours ?? 0) - (a.forecast?.timeToCriticalHours ?? 0))[0];
                   return (
-                    <div key={zone.zoneId} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900/50 px-2.5 py-2">
+                    <div key={zone.zoneId} className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2.5 py-2">
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] text-ink-100">{zone.zoneName}</span>
                         <span className={cx('ml-auto num text-[11px]', zone.operatingPct < 85 ? 'text-signal-amber' : 'text-signal-green')}>
@@ -223,7 +223,7 @@ export function Production() {
           </thead>
           <tbody>
             {mine.zones.map((zone) => (
-              <tr key={zone.id} className="hover:bg-ink-800/50">
+              <tr key={zone.id} className="hover:bg-ink-800">
                 <Td>
                   <button onClick={() => selectAsset({ assetId: zone.id })} className="text-left hover:text-signal-cyanBright">
                     {zone.name}
