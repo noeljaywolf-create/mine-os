@@ -20,8 +20,6 @@ export function ModuleHeader({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="label-micro text-signal-cyan/80">{module.group}</span>
-            <span className="h-2.5 w-px bg-[color:var(--hairline)]" />
-            <span className="label-micro">{module.id.replace(/-/g, ' ')}</span>
             {module.product && (
               <Badge tone={module.product === 'deepwater' ? 'cyan' : module.product === 'impact' ? 'amber' : 'neutral'}>
                 {module.product === 'core' ? 'shared core' : module.product}

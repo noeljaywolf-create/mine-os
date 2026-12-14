@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Gauge,
   Lock,
+  LogOut,
   Menu,
   Pause,
   PanelRightClose,
@@ -17,15 +18,15 @@ import {
 } from 'lucide-react';
 import { useMineStore, SIM_SECONDS_PER_REAL_SECOND } from '../store/mineStore';
 import { useActiveScenario, useCapabilities, useIncidents, useSimClock } from '../store/hooks';
-import { Badge, Button, IconButton, Select, cx } from '../design-system';
+import { Button, IconButton, Select, cx } from '../design-system';
 import { AssetInspector } from '../components/AssetInspector';
 import { AnalysisLoading, AnalysisStatus } from '../components/AnalysisFeedback';
 import { EngineeringErrorBoundary } from '../components/EngineeringErrorBoundary';
 import { analysisScope, cancelOtherAnalysisScopes } from '../store/analysisJobs';
 import { SimulationBanner } from '../components/SimulationBanner';
 import { Toasts } from '../components/Toasts';
-import { MODULES, MODULE_GROUPS, moduleByPath } from './modules';
-import { ROLES, ROLE_SIMULATOR_NOTICE } from '../domain/roles';
+import { MODULES, MODULE_GROUPS } from './modules';
+import { ROLES } from '../domain/roles';
 import { formatTimestamp } from '../domain/units';
 import type { UserRole } from '../domain/types';
 
@@ -37,7 +38,6 @@ function loadAuth(): AuthSession | null { try { return JSON.parse(localStorage.g
 
 export function AppShell() {
   const location = useLocation();
-  const mine = useMineStore((s) => s.mine);
   const scenario = useActiveScenario();
   const scenarios = useMineStore((s) => s.scenarios);
   const switchScenario = useMineStore((s) => s.switchScenario);
@@ -54,8 +54,7 @@ export function AppShell() {
   const incidents = useIncidents();
   const clock = useSimClock();
   const capabilities = useCapabilities();
-  const operatingMode = useMineStore((s) => s.operatingMode);
-  const pilot = useMineStore((s) => s.pilot);
+
 
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
@@ -79,7 +78,6 @@ export function AppShell() {
   };
   const signOut = () => { try { localStorage.removeItem(AUTH_KEY); } catch {} setAuth(null); };
 
-  const activeModule = moduleByPath(location.pathname);
   const openIncidents = useMemo(
     () => incidents.filter((i) => i.state !== 'closed' && i.state !== 'resolved').length,
     [incidents],
@@ -141,30 +139,18 @@ export function AppShell() {
           <span className="grid h-7 w-7 place-items-center rounded-[2px] border border-brand-sand bg-brand-sand font-display text-[11px] font-bold tracking-tight text-ink-950">
             MO
           </span>
-          <span className="hidden leading-none sm:block">
-            <span className="block font-mono text-[10.5px] uppercase tracking-[0.28em] text-ink-100">Mine OS</span>
-            <span className="mt-1 block font-mono text-[8.5px] uppercase tracking-[0.16em] text-ink-500">
-              {mine.name} · {mine.location}
-            </span>
-          </span>
+          <span className="hidden font-display text-[13px] font-semibold tracking-wide text-ink-100 sm:block">MINE OS</span>
         </NavLink>
 
         <div className="mx-2 hidden h-6 w-px bg-[color:var(--hairline)] md:block" />
 
         <div className="hidden min-w-0 md:block">
-          <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-500">
-            {activeModule.group} / {activeModule.label}
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-ink-400">
+          <div className="flex items-center gap-1.5 whitespace-nowrap font-mono text-[9.5px] text-ink-400">
             <span>{formatTimestamp(clock.atMs)}</span>
             <span className="text-ink-600">·</span>
             <span>T+{clock.elapsedSec < 3600 ? `${Math.floor(clock.elapsedSec / 60)}m` : `${(clock.elapsedSec / 3600).toFixed(2)}h`}</span>
             <span className="text-ink-600">·</span>
-            <span className={running ? 'text-signal-green' : 'text-ink-500'}>{running ? `${speed}× simulation` : 'simulation paused'}</span>
-            <span className="text-ink-600">·</span>
-            <span className={operatingMode === 'operational' ? 'text-signal-amber' : 'text-signal-green'}>{operatingMode === 'operational' ? 'operational' : 'test/read-only'}</span>
-            <span className="text-ink-600">·</span>
-            <span className="max-w-[220px] truncate" title={pilot.mode === 'live-gateway' ? (pilot.gatewayUrl || 'live gateway') : pilot.mode}>{pilot.mode === 'live-gateway' ? 'live gateway' : pilot.mode === 'pilot-replay' ? 'pilot replay' : 'synthetic'}</span>
+            <span className={running ? 'text-signal-green' : 'text-ink-500'}>{running ? `${speed}× running` : 'paused'}</span>
           </div>
         </div>
 
@@ -205,7 +191,7 @@ export function AppShell() {
               variant="outline"
               size="sm"
               onClick={() => setScenarioOpen((open) => !open)}
-              className="max-w-[200px]"
+              className="max-w-[130px] sm:max-w-[200px]"
             >
               <span className="truncate">{scenario.name}</span>
               <ChevronRight size={11} className={cx('transition-transform', scenarioOpen && 'rotate-90')} />
@@ -280,10 +266,10 @@ export function AppShell() {
             {inspectorOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
           </IconButton>
 
-          <Button size="sm" variant="ghost" onClick={signOut} title="Sign out (pilot auth)">Sign out</Button>
+          <Button size="sm" variant="ghost" onClick={signOut} title="Sign out" aria-label="Sign out"><LogOut size={13} /></Button>
           <NavLink
             to="/"
-            className="hidden items-center gap-1 rounded-[2px] px-1.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-200 sm:flex"
+            className="hidden items-center gap-1 rounded-[2px] px-1.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-200 xl:flex"
           >
             Public site <ExternalLink size={9} />
           </NavLink>
@@ -351,15 +337,10 @@ export function AppShell() {
             ))}
           </nav>
 
-          <div className="shrink-0 border-t border-[color:var(--hairline)] px-2.5 py-2">
-            <div className="flex items-center gap-1.5">
-              <Cpu size={11} className="text-ink-500" />
-              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-500">Engine</span>
-              <span className="ml-auto font-mono text-[9px] text-ink-400">v2.0 · deterministic</span>
-            </div>
-            <p className="mt-1 text-[9px] leading-snug text-ink-600">
-              {SIM_SECONDS_PER_REAL_SECOND} sim-s per real-s at 1×. {ROLE_SIMULATOR_NOTICE}
-            </p>
+          <div className="flex shrink-0 items-center gap-1.5 border-t border-[color:var(--hairline)] px-2.5 py-2">
+            <Cpu size={11} className="shrink-0 text-ink-500" />
+            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-ink-500">Engine v2.0</span>
+            <span className="ml-auto font-mono text-[9px] text-ink-500">{SIM_SECONDS_PER_REAL_SECOND} sim-s/s</span>
           </div>
         </aside>
 
@@ -389,12 +370,6 @@ export function AppShell() {
       </div>
 
       <Toasts />
-      <div className="pointer-events-none fixed bottom-1 left-1 z-20 hidden items-center gap-1.5 font-mono text-[8.5px] uppercase tracking-[0.14em] text-ink-600 lg:flex">
-        <Badge tone={scenario.isBaseline ? 'neutral' : 'cyan'} dot>
-          {scenario.isBaseline ? 'baseline scenario' : 'branch scenario'}
-        </Badge>
-        <span>role: {capabilities.title}</span>
-      </div>
     </div>
   );
 }
