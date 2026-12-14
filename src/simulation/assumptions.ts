@@ -38,6 +38,8 @@ export const DEFAULT_ASSUMPTIONS: Assumptions = {
   forecastPressureSensorWeight: 0.3,
   staleFreshnessFactor: 0.45,
   expiredFreshnessFactor: 0.1,
+  calibrationMaxRelMaePct: 15,
+  calibrationMinSamples: 3,
 };
 
 export const ASSUMPTION_LABELS: Record<keyof Assumptions, string> = {
@@ -69,6 +71,8 @@ export const ASSUMPTION_LABELS: Record<keyof Assumptions, string> = {
   forecastPressureSensorWeight: 'Forecast weight for pressure sensor contributions',
   staleFreshnessFactor: 'Confidence factor for stale contributions',
   expiredFreshnessFactor: 'Confidence factor for expired contributions',
+  calibrationMaxRelMaePct: 'Calibration gate max relative error (%)',
+  calibrationMinSamples: 'Calibration gate min samples per sensor',
 };
 
 export const ASSUMPTION_DESCRIPTIONS: Record<keyof Assumptions, string> = {
@@ -126,4 +130,8 @@ export const ASSUMPTION_DESCRIPTIONS: Record<keyof Assumptions, string> = {
     'Factor applied to a stale sensor confidence when weighting forecast confidence.',
   expiredFreshnessFactor:
     'Factor applied to an expired sensor confidence when weighting forecast confidence.',
+  calibrationMaxRelMaePct:
+    'Maximum allowed relative error between the latest pilot observation and the model reference for calibration to pass.',
+  calibrationMinSamples:
+    'Minimum pilot samples a sensor must have before the calibration gate evaluates it.',
 };

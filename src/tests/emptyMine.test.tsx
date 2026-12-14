@@ -5,14 +5,14 @@ import { effectivePipe, solveStation } from '../simulation/hydraulics';
 import { emptyOverrides } from '../simulation/scenarios';
 import { engineeringBasis } from '../simulation/engineeringEvidence';
 import { forecastAllSumps } from '../simulation/forecast';
-import { buildAnalytics } from '../simulation/analytics';
+import { buildAnalytics, calibrationGate } from '../simulation/analytics';
 import { investigate } from '../simulation/diagnostics';
 import { MINE } from '../data/mine';
 import { HydraulicAnalyser } from '../components/HydraulicAnalyser';
 import { EngineeringSchematic } from '../components/EngineeringSchematic';
 import type { EngineContext } from '../simulation/engine';
 import { dutyPump, primarySump, standbyPump } from '../domain/siteRoles';
-import { backupEndurance, computeFeederStates } from '../simulation/plant';
+import { backupEndurance, bepBandStatus, computeFeederStates } from '../simulation/plant';
 import { createWorld, stepWorld } from '../simulation/engine';
 import { DependencyGraph } from '../simulation/graph';
 import { DEFAULT_ASSUMPTIONS } from '../simulation/assumptions';
@@ -177,6 +177,23 @@ describe('battery SOC modelling', () => {
     const world = createWorld(ctx, baseline, 0);
     const feeders = computeFeederStates(MINE, baseline.overrides, 0, world.batteryChargeKwh, 60);
     expect(Object.values(feeders).reduce((sum, f) => sum + (f.batteryAllocatedKw ?? 0), 0)).toBe(0);
+  });
+});
+
+describe('calibration gate and BEP band', () => {
+  it('fails closed: insufficient data and out-of-bound sensors never pass', () => {
+    expect(calibrationGate([], 15, 3)).toEqual({ state: 'insufficient', evaluated: 0, worstRelErrPct: null });
+    expect(calibrationGate([{ relErrPct: 5, n: 2 }], 15, 3).state).toBe('insufficient');
+    expect(calibrationGate([{ relErrPct: 5, n: 10 }, { relErrPct: 20, n: 10 }], 15, 3)).toMatchObject({ state: 'fail', evaluated: 2, worstRelErrPct: 20 });
+    expect(calibrationGate([{ relErrPct: 5, n: 10 }], 15, 3)).toMatchObject({ state: 'pass', evaluated: 1 });
+  });
+
+  it('classifies BEP position only from configured bands', () => {
+    const pump = { bestEfficiencyFlowM3h: 260, bepBandLowRatio: 0.7, bepBandHighRatio: 1.2 };
+    expect(bepBandStatus(pump, 260)).toBe('inside');
+    expect(bepBandStatus(pump, 100)).toBe('below');
+    expect(bepBandStatus(pump, 400)).toBe('above');
+    expect(bepBandStatus({}, 260)).toBe('unconfigured');
   });
 });
 

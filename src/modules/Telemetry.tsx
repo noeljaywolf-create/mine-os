@@ -17,7 +17,9 @@ import {
   Toggle,
   cx,
 } from '../design-system';
-import { useActiveScenario, useCapabilities, useDerived, useRun } from '../store/hooks';
+import { useActiveScenario, useAssumptions, useCapabilities, useDerived, useRun } from '../store/hooks';
+import { calibrationGate } from '../simulation/analytics';
+import { readSensorValue } from '../simulation/sensors';
 import { useMineStore } from '../store/mineStore';
 import { formatDuration, formatTimestamp } from '../domain/units';
 
@@ -60,6 +62,7 @@ export function Telemetry() {
   const capabilities = useCapabilities();
   const setSensorStale = useMineStore((s) => s.setSensorStale);
   const run = useRun();
+  const assumptions = useAssumptions();
   const clock = run.world.clock;
   const scenario = useActiveScenario();
   const pilot = useMineStore((s) => s.pilot);
@@ -105,16 +108,23 @@ export function Telemetry() {
     const bySensor: Record<string, typeof ds.samples> = {};
     for (const s of ds.samples) (bySensor[s.sensorId] ??= []).push(s);
     const rows = mine.sensors.map(sensor => {
-      const predicted = derived.sensorStates[sensor.id]?.lastValue ?? null;
+      // Model reference (not the observation-fed sensor state) vs latest pilot sample:
+      // catches unit/scale/mapping errors without claiming a full time-aligned backtest.
+      const predicted = readSensorValue(mine, run.world, sensor);
       const series = bySensor[sensor.id] ?? [];
       const obs = series.length ? series[series.length - 1].value : null;
       const err = predicted != null && obs != null ? predicted - obs : null;
-      return { sensorId: sensor.id, name: sensor.name, unit: sensor.unit, predicted, observed: obs, error: err, n: series.length };
+      const relErrPct = err != null && obs != null && predicted != null
+        ? (Math.abs(err) / Math.max(Math.abs(predicted), Math.abs(obs), 1e-9)) * 100
+        : null;
+      return { sensorId: sensor.id, name: sensor.name, unit: sensor.unit, predicted, observed: obs, error: err, relErrPct, n: series.length };
     }).filter(r => r.n > 0 || r.predicted != null);
     const withErr = rows.filter(r => r.error != null) as Array<typeof rows[number] & { error: number }>;
     const mae = withErr.length ? withErr.reduce((a, r) => a + Math.abs(r.error), 0) / withErr.length : null;
-    return { rows, mae, samples: ds.samples.length, startMs: ds.samples[0]?.epochMs, endMs: ds.samples[ds.samples.length - 1]?.epochMs };
-  }, [pilot.dataset, mine.sensors, derived.sensorStates]);
+    const gate = calibrationGate(rows, assumptions.calibrationMaxRelMaePct, assumptions.calibrationMinSamples);
+    return { rows, mae, gate, samples: ds.samples.length, startMs: ds.samples[0]?.epochMs, endMs: ds.samples[ds.samples.length - 1]?.epochMs };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pilot.dataset, mine.sensors, derived.sensorStates, run.world, assumptions.calibrationMaxRelMaePct, assumptions.calibrationMinSamples]);
 
   const contractSample = {
     source: pilot.mode === 'pilot-replay' ? 'mine-os.pilot-adapter' : 'mine-os.adapter',
@@ -303,7 +313,7 @@ export function Telemetry() {
 
           {backtest && (
             <Panel>
-              <PanelTitle right={<><Badge tone="amber">uncalibrated</Badge><Badge tone="blue">backtest / evidence</Badge></>}>Predicted vs observed (pilot)</PanelTitle>
+              <PanelTitle right={<>{backtest.gate.state === 'pass' ? <Badge tone="green">calibration gate: pass</Badge> : backtest.gate.state === 'fail' ? <Badge tone="red">calibration gate: FAIL</Badge> : <Badge tone="amber">uncalibrated — insufficient data</Badge>}<Badge tone="blue">backtest / evidence</Badge></>}>Predicted vs observed (pilot)</PanelTitle>
               <div className="px-3 py-2 text-2xs text-ink-400">
                 Window: {backtest.startMs ? formatTimestamp(backtest.startMs) : '�?"'} �+' {backtest.endMs ? formatTimestamp(backtest.endMs) : '�?"'} · Samples: {backtest.samples} · MAE (where comparable): {backtest.mae == null ? 'n/a' : backtest.mae.toFixed(3)}
               </div>
@@ -315,12 +325,23 @@ export function Telemetry() {
                       <Td><div className="text-[11px] text-ink-200">{r.name}</div><div className="font-mono text-[9px] text-ink-500">{r.sensorId}</div></Td>
                       <Td align="right" className="num">{r.observed == null ? '�?"' : `${r.observed.toFixed(2)} ${r.unit}`}</Td>
                       <Td align="right" className="num">{r.predicted == null ? '�?"' : `${r.predicted.toFixed(2)} ${r.unit}`}</Td>
-                      <Td align="right" className={cx('num', r.error != null && Math.abs(r.error) > 0 ? 'text-signal-amber' : 'text-ink-400')}>{r.error == null ? '�?"' : r.error.toFixed(3)}</Td>
+                      <Td align="right" className={cx('num', r.error != null && Math.abs(r.error) > 0 ? 'text-signal-amber' : 'text-ink-400')}>{r.error == null ? '�?"' : `${r.error.toFixed(3)}${r.relErrPct != null ? ` (${r.relErrPct.toFixed(1)}%)` : ''}`}</Td>
                       <Td align="right" className="num text-ink-500">{r.n}</Td>
                     </tr>
                   ))}
                 </tbody>
               </TableShell>
+              <div className="border-t border-[color:var(--hairline)] px-3 py-2 text-2xs leading-relaxed text-ink-400">
+                Calibration gate: <strong className="text-ink-100">{{ pass: 'PASS', fail: 'FAIL', insufficient: 'INSUFFICIENT DATA' }[backtest.gate.state]}</strong>
+                {' '}— worst relative error {backtest.gate.worstRelErrPct != null ? `${backtest.gate.worstRelErrPct.toFixed(1)}%` : 'n/a'} over {backtest.gate.evaluated} evaluated sensor(s)
+                (bound {assumptions.calibrationMaxRelMaePct}%, min {assumptions.calibrationMinSamples} samples/sensor; latest pilot observation vs model reference —
+                a mapping/scale check, not a full time-aligned backtest).{' '}
+                {backtest.gate.state === 'pass'
+                  ? 'Within bound for evaluated sensors; engineering review is still required before operational reliance.'
+                  : backtest.gate.state === 'fail'
+                    ? 'Outside bound: treat forecasts as uncalibrated for decisions until mappings/parameters are corrected and retested.'
+                    : 'Not enough comparable pilot data to evaluate — load a longer pilot window.'}
+              </div>
               <div className="border-t border-[color:var(--hairline)] px-3 py-2 text-2xs text-ink-500">Indicative comparison; calibrate model to site before treating as validated performance.</div>
             </Panel>
           )}

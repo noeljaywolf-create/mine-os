@@ -89,6 +89,18 @@ export function backupEndurance(args: {
   };
 }
 
+/** Operating position relative to the configured best-efficiency band. */
+export function bepBandStatus(
+  pump: { bestEfficiencyFlowM3h?: number; bepBandLowRatio?: number; bepBandHighRatio?: number },
+  flowM3h: number,
+): 'inside' | 'below' | 'above' | 'unconfigured' {
+  const bep = pump.bestEfficiencyFlowM3h;
+  if (bep == null || !(bep > 0)) return 'unconfigured';
+  const low = bep * (pump.bepBandLowRatio ?? 0.7);
+  const high = bep * (pump.bepBandHighRatio ?? 1.2);
+  return flowM3h < low ? 'below' : flowM3h > high ? 'above' : 'inside';
+}
+
 export function feederSupplyRatio(feeder: ElectricalFeeder, status: FeederRuntimeState['status'], mine?: MineDefinition): number {
   switch (status) {
     case 'energised':

@@ -5,6 +5,7 @@ import { MODULE_BY_ID } from '../app/modules';
 import { ModuleHeader, PanelTitle } from '../components/ModuleHeader';
 import { DependencyGraph } from '../components/DependencyGraph';
 import { PieChart } from '../components/charts';
+import { bepBandStatus } from '../simulation/plant';
 import { OperationsDesk } from '../components/OperationsDesk';
 import {
   Badge,
@@ -83,6 +84,8 @@ export function MissionControl() {
     if (worst?.timeToCriticalHours != null && worst.timeToCriticalHours < 6) list.push({ label: 'Review dewatering risk & pump capacity', to: '/app/dewatering', tone: 'red', why: `${worst.sumpName} critical in ~${formatDurationHours(worst.timeToCriticalHours)} (forecast, assumption-dependent).` });
     const standbyReady = mine.pumps.filter(p => derived.pumpStates[p.id]?.mode === 'standby' && derived.pumpStates[p.id]?.powered && (derived.pumpStates[p.id]?.availableFlowM3h ?? 0) > 0);
     if (standbyReady.length && netBalance > 0) list.push({ label: `Start standby ${standbyReady[0].name}`, to: '/app/dewatering', tone: 'blue', why: `${standbyReady[0].name} is powered with ${(derived.pumpStates[standbyReady[0].id]?.availableFlowM3h ?? 0).toFixed(0)} m³/h conditional capability while net accumulation is positive.` });
+    const offBepPumps = mine.pumps.filter((p) => { const st = derived.pumpStates[p.id]; const band = st ? bepBandStatus(p, st.flowM3h) : 'unconfigured'; return st?.mode === 'running' && band !== 'inside' && band !== 'unconfigured'; });
+    if (offBepPumps.length) list.push({ label: `${offBepPumps.length} pump(s) operating off best-efficiency band`, to: '/app/engineering?view=hydraulics', tone: 'amber', why: `${offBepPumps.map((p) => p.name).join(', ')} outside the configured BEP band — wear accelerates off-BEP; review speed/valve duty.` });
     if (powerAvailability < 0.95) list.push({ label: 'Check power/feeders and constraints', to: '/app/energy', tone: 'amber', why: `Power availability ${(powerAvailability * 100).toFixed(0)}% affecting pumping/operations.` });
     if (activeIncidents.length > 0) list.push({ label: 'Triage active incidents', to: '/app/incidents', tone: activeIncidents.some(i => i.severity === 'critical') ? 'red' : 'amber', why: `${activeIncidents.length} active incident(s) with evidence/hypotheses.` });
     if (activeAlerts.length > 0) list.push({ label: 'Acknowledge/review alerts', to: '/app/alerts', tone: 'amber', why: `${activeAlerts.length} unacknowledged alert event(s).` });

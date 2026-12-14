@@ -14,7 +14,7 @@ import type {
 } from '../domain/types';
 import type { MineDefinition } from '../domain/mine';
 import { DependencyGraph } from './graph';
-import { computeFeederStates, computePumpStates, sumpOutflowM3h } from './plant';
+import { bepBandStatus, computeFeederStates, computePumpStates, sumpOutflowM3h } from './plant';
 import {
   breachedThreshold,
   computeSumpInflowM3h,
@@ -325,8 +325,11 @@ export function stepWorld(
     state.averageInputPowerKw = state.powerKw * wetFraction;
     state.energyKwh = (world.pumps[pump.id]?.energyKwh ?? 0) + state.powerKw * wetFraction * dtSec / 3600;
     state.energyCostUSD = (world.pumps[pump.id]?.energyCostUSD ?? 0) + state.powerKw * wetFraction * dtSec / 3600 * ctx.assumptions.energyTariffUSDPerKwh;
-    // Configured degradation accumulates only over wet operating time.
-    const decay = ctx.assumptions.pumpDegradationPerHour * (dtSec / 3600) * wetFraction;
+    // Configured degradation accumulates only over wet operating time, and
+    // accelerates by the pump's configured multiplier while off-BEP.
+    const offBep = bepBandStatus(pump, state.flowM3h);
+    const wearMultiplier = offBep === 'below' || offBep === 'above' ? (pump.offBepWearMultiplier ?? 1) : 1;
+    const decay = ctx.assumptions.pumpDegradationPerHour * wearMultiplier * (dtSec / 3600) * wetFraction;
     if (decay > 0) nextPumpHealth[pump.id] = Math.max(0, Math.min(1, (nextPumpHealth[pump.id] ?? pump.health) - decay));
   }
   for (const sump of mine.sumps) {

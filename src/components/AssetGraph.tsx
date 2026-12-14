@@ -6,6 +6,7 @@ import { EChart, CHART_COLORS } from './EChart';
 import { SEVERITY_COLOR } from './charts';
 import { NoDataState } from './NoDataState';
 import { curveSamples, effectivePipe, type CurvePump } from '../simulation/hydraulics';
+import { bepBandStatus } from '../simulation/plant';
 import { effectiveSump } from '../simulation/waterNetwork';
 import type { Pump, ScenarioOverride } from '../domain/types';
 
@@ -60,9 +61,10 @@ export function AssetGraph({ assetId, large = false }: { assetId: string; large?
       xAxis: { type: 'value', name: 'Q (m³/h)', nameLocation: 'middle', nameGap: 26, min: 0, max: maxFlow, axisLine: { lineStyle: { color: '#34434B' } }, axisLabel: { color: '#AAB5BC', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }, splitLine: { lineStyle: { color: '#29353D' } } },
       yAxis: { type: 'value', name: 'H (m)', nameLocation: 'middle', nameGap: 36, min: 0, max: maxHead, axisLine: { lineStyle: { color: '#34434B' } }, axisLabel: { color: '#AAB5BC', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' }, splitLine: { lineStyle: { color: '#29353D' } } },
       series: [
-        { name: `${pump.name} curve`, type: 'line', smooth: 0.2, showSymbol: false, data: samples.map((p) => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: CHART_COLORS.cyan, width: 3 }, areaStyle: { color: CHART_COLORS.cyan, opacity: 0.16 }, z: 2 },
+        { name: `${pump.name} curve`, type: 'line', smooth: 0.2, showSymbol: false, data: samples.map((p) => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: CHART_COLORS.cyan, width: 3 }, areaStyle: { color: CHART_COLORS.cyan, opacity: 0.16 }, z: 2,
+          ...(pump.bestEfficiencyFlowM3h ? [{ markArea: { silent: true, itemStyle: { color: 'rgba(167,139,250,0.13)' }, label: { show: true, formatter: 'Efficient band (configured)', color: '#C4B5FD', fontSize: 9, position: 'insideTop' as const }, data: [[{ xAxis: pump.bestEfficiencyFlowM3h * (pump.bepBandLowRatio ?? 0.7) }, { xAxis: pump.bestEfficiencyFlowM3h * (pump.bepBandHighRatio ?? 1.2) }]] } }] : []) },
         { name: 'System curve', type: 'line', smooth: 0.2, showSymbol: false, data: samples.map((p) => [p.flowM3h, p.systemHeadM]), lineStyle: { color: CHART_COLORS.amber, width: 2.5, type: 'dashed' }, z: 2 },
-        ...(duty ? [{ name: 'Duty point', type: 'scatter' as const, data: [duty], symbol: 'circle', symbolSize: 12, itemStyle: { color: CHART_COLORS.green, borderColor: '#EAF0F2', borderWidth: 2 }, label: { show: true, position: 'top' as const, distance: 8, color: '#EAF0F2', fontSize: 10, formatter: () => `${duty[0].toFixed(1)} m³/h · ${duty[1].toFixed(1)} m` }, z: 10 }] : []),
+        ...(duty ? [{ name: 'Duty point', type: 'scatter' as const, data: [duty], symbol: 'circle', symbolSize: 12, itemStyle: { color: CHART_COLORS.green, borderColor: '#EAF0F2', borderWidth: 2 }, label: { show: true, position: 'top' as const, distance: 8, color: '#EAF0F2', fontSize: 10, formatter: () => `${duty[0].toFixed(1)} m³/h · ${duty[1].toFixed(1)} m${bepBandStatus(pump, duty[0]) === 'inside' || bepBandStatus(pump, duty[0]) === 'unconfigured' ? '' : ' · OFF-BEP'}` }, z: 10 }] : []),
       ],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

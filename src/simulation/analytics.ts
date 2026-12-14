@@ -511,6 +511,23 @@ function ctxTotal(mine: MineDefinition, world: WorldState, field: 'inflow' | 'ou
   }, 0);
 }
 
+/**
+ * Calibration gate over per-sensor relative errors (latest pilot observation
+ * vs model reference). Pass requires at least one evaluated sensor and every
+ * evaluated sensor within the configured bound; anything else is explicit
+ * fail/insufficient — never an implied pass.
+ */
+export function calibrationGate(
+  rows: Array<{ relErrPct: number | null; n: number }>,
+  boundPct: number,
+  minSamples: number,
+): { state: 'pass' | 'fail' | 'insufficient'; evaluated: number; worstRelErrPct: number | null } {
+  const evaluatedRows = rows.filter((r) => r.n >= Math.max(1, minSamples) && r.relErrPct != null && Number.isFinite(r.relErrPct));
+  if (!evaluatedRows.length) return { state: 'insufficient', evaluated: 0, worstRelErrPct: null };
+  const worstRelErrPct = Math.max(...evaluatedRows.map((r) => r.relErrPct!));
+  return { state: worstRelErrPct <= boundPct ? 'pass' : 'fail', evaluated: evaluatedRows.length, worstRelErrPct };
+}
+
 /** Hydraulic energy needed to lift a sump's current inflow (used in the water panel). */
 export function theoreticalLiftEnergy(sumpName: string, headM: number): number {
   void sumpName;

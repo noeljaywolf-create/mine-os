@@ -155,6 +155,14 @@ export interface Pump {
   minEfficiency?: number;
   /** Load-allocation priority (lower allocated first). Site configuration. */
   loadPriority?: number;
+  /** Best-efficiency-point flow (m3/h) from the manufacturer curve. Site data; unset means no BEP claim. */
+  bestEfficiencyFlowM3h?: number;
+  /** Lower acceptable operating band as a fraction of BEP flow. Site configuration. */
+  bepBandLowRatio?: number;
+  /** Upper acceptable operating band as a fraction of BEP flow. Site configuration. */
+  bepBandHighRatio?: number;
+  /** Degradation multiplier applied while operating outside the BEP band. Site configuration. */
+  offBepWearMultiplier?: number;
   twinPosition: { x: number; y: number };
   /** Free-text engineering notes surfaced in the asset profile. */
   notes: string;
@@ -450,7 +458,9 @@ export type AssumptionKey =
   | 'forecastLevelSensorWeight'
   | 'forecastPressureSensorWeight'
   | 'staleFreshnessFactor'
-  | 'expiredFreshnessFactor';
+  | 'expiredFreshnessFactor'
+  | 'calibrationMaxRelMaePct'
+  | 'calibrationMinSamples';
 
 export interface Assumptions {
   valuePerTonneUSD: number;
@@ -497,6 +507,10 @@ export interface Assumptions {
   staleFreshnessFactor: number;
   /** Confidence factor applied to expired sensor contributions. */
   expiredFreshnessFactor: number;
+  /** Calibration gate: maximum relative error (%) between latest pilot observation and model reference. */
+  calibrationMaxRelMaePct: number;
+  /** Calibration gate: minimum pilot samples per sensor before it is evaluated. */
+  calibrationMinSamples: number;
 }
 
 export interface SimulationClock {
