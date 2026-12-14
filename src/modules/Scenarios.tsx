@@ -426,7 +426,7 @@ export function Scenarios() {
                   max={Math.max(0, run.frames.length - 1)}
                   value={Math.min(store.replayIndex, Math.max(0, run.frames.length - 1))}
                   onChange={(event) => setReplayIndex(Number(event.target.value))}
-                  className="mt-2 w-full accent-[#6fd3e6]"
+                  className="mt-2 w-full accent-[#20D6E8]"
                 />
                 <div className="mt-1 grid grid-cols-2 gap-2 font-mono text-[9.5px] text-ink-400">
                   <span>frame level {formatLevel(firstSumpId ? (replayFrame?.world.sumps[firstSumpId]?.levelM ?? displayWorld.sumps[firstSumpId]?.levelM ?? 0) : 0)}</span>

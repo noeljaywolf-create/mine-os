@@ -7,7 +7,7 @@
 }
 .schematic-asset:hover > rect,
 .schematic-asset:focus-visible > rect {
-  stroke: #a0e8f3;
+  stroke: #20d6e8;
   stroke-width: 3px;
 }
 .schematic-viewport {
@@ -27,16 +27,33 @@
 
 :root {
   color-scheme: dark;
-  --hairline: #2c3748;
-  --hairline-strong: #3a4658;
-  --panel: #0f1725;
-  --panel-raised: #141c2b;
-  --console: #070b12;
-  --blue: #2f6feb;
-  --cyan: #2bb3d6;
-  --green: #1e9e5a;
-  --amber: #d98a0b;
-  --red: #d33f3f;
+  /* MINE-OS C+D identity tokens (kept in sync with tailwind.config.js). */
+  --background: #101418;
+  --sidebar: #181f24;
+  --surface: #222c33;
+  --surface-elevated: #29353d;
+  --border: #34434b;
+  --brand-sand: #c6b99d;
+  --brand-copper: #b87945;
+  --brand-cyan: #20d6e8;
+  --text-primary: #eaf0f2;
+  --text-secondary: #aab5bc;
+  --text-muted: #84919a;
+  --success: #22c55e;
+  --warning: #f5a623;
+  --critical: #ef4444;
+  --info: #20d6e8;
+  --ai: #a78bfa;
+  --hairline: #34434b;
+  --hairline-strong: #42535c;
+  --panel: #222c33;
+  --panel-raised: #29353d;
+  --console: #101418;
+  --blue: #20d6e8;
+  --cyan: #20d6e8;
+  --green: #22c55e;
+  --amber: #f5a623;
+  --red: #ef4444;
 }
 
 @layer base {
@@ -47,12 +64,12 @@
   }
 
   body {
-    @apply bg-ink-950 text-ink-100 font-sans;
+    @apply bg-ink-950 text-[14px] text-ink-100 font-sans;
   }
 
   ::selection {
-    background: rgba(47, 111, 235, 0.35);
-    color: #f1f4f7;
+    background: rgba(32, 214, 232, 0.35);
+    color: #eaf0f2;
   }
 
   *:focus-visible {
@@ -77,15 +94,15 @@
     height: 10px;
   }
   ::-webkit-scrollbar-track {
-    background: #070b12;
+    background: #101418;
   }
   ::-webkit-scrollbar-thumb {
-    background: #212b3d;
-    border: 2px solid #070b12;
+    background: #34434b;
+    border: 2px solid #101418;
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3a4658;
+    background: #54666f;
   }
 }
 
@@ -112,23 +129,23 @@
 
   .grid-bg {
     background-image:
-      linear-gradient(to right, #141c2b 1px, transparent 1px),
-      linear-gradient(to bottom, #141c2b 1px, transparent 1px);
+      linear-gradient(to right, #181f24 1px, transparent 1px),
+      linear-gradient(to bottom, #181f24 1px, transparent 1px);
     background-size: 44px 44px;
   }
 
   .scanline {
     background-image: repeating-linear-gradient(
       0deg,
-      #141c2b 0px,
-      #141c2b 1px,
+      #181f24 0px,
+      #181f24 1px,
       transparent 1px,
       transparent 4px
     );
   }
 
   .vignette {
-    box-shadow: inset 0 0 120px 30px rgba(7, 11, 18, 0.85);
+    box-shadow: inset 0 0 120px 30px rgba(16, 20, 24, 0.85);
   }
 
   .text-balance {
@@ -149,9 +166,9 @@
 /* React Flow theme overrides */
 .react-flow {
   --xy-background-color: transparent;
-  --xy-edge-stroke-default: #2c3748;
-  --xy-edge-stroke-selected-default: #2bb3d6;
-  --xy-connectionline-stroke-default: #2bb3d6;
+  --xy-edge-stroke-default: #34434b;
+  --xy-edge-stroke-selected-default: #20d6e8;
+  --xy-connectionline-stroke-default: #20d6e8;
   --xy-attribution-background-color: transparent;
 }
 
@@ -167,19 +184,19 @@
 }
 
 .react-flow__controls-button {
-  background: #0f1725;
+  background: #222c33;
   border-bottom: 1px solid var(--hairline);
-  fill: #b6c1ce;
+  fill: #aab5bc;
   width: 26px;
   height: 26px;
 }
 
 .react-flow__controls-button:hover {
-  background: #1a2333;
+  background: #29353d;
 }
 
 .react-flow__minimap {
-  background: #0b1220 !important;
+  background: #181f24 !important;
   border: 1px solid var(--hairline);
 }
 

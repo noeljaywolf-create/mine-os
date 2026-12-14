@@ -119,7 +119,7 @@ export function LandingPage() {
                   Operational intelligence for underground mining
                 </span>
               </div>
-              <h1 className="mt-5 max-w-[620px] text-[38px] font-medium leading-[1.08] tracking-[-0.02em] text-ink-50 lg:text-[52px]">
+              <h1 className="mt-5 max-w-[620px] font-display text-[38px] font-semibold leading-[1.08] tracking-[-0.02em] text-ink-50 lg:text-[52px]">
                 The mine already tells you.
                 <br />
                 <span className="text-ink-400">MINE OS makes it legible.</span>
@@ -213,7 +213,7 @@ export function LandingPage() {
           <div className="mx-auto max-w-[1180px] px-5 py-14">
             <div className="max-w-[640px]">
               <div className="label-micro text-signal-cyanBright">The platform position</div>
-              <h2 className="mt-2 text-[26px] font-medium leading-tight tracking-[-0.015em] text-ink-50">
+              <h2 className="mt-2 font-display text-[26px] font-semibold leading-tight tracking-[-0.015em] text-ink-50">
                 Not another dashboard. A shared model of what is actually happening.
               </h2>
               <p className="mt-3 text-[12.5px] leading-relaxed text-ink-400">
@@ -238,7 +238,7 @@ export function LandingPage() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <div className="label-micro text-signal-cyanBright">Two products, one truth</div>
-                <h2 className="mt-2 text-[26px] font-medium tracking-[-0.015em] text-ink-50">DeepWater and Mine Impact</h2>
+                <h2 className="mt-2 font-display text-[26px] font-semibold tracking-[-0.015em] text-ink-50">DeepWater and Mine Impact</h2>
               </div>
               <p className="max-w-[380px] text-[11px] leading-relaxed text-ink-500">
                 They share one engine and one scenario. A change in either is immediately visible in the other — that is
@@ -281,7 +281,7 @@ export function LandingPage() {
         <section id="how" className="border-b border-[color:var(--hairline)]">
           <div className="mx-auto max-w-[1180px] px-5 py-14">
             <div className="label-micro text-signal-cyanBright">How it reasons</div>
-            <h2 className="mt-2 max-w-[620px] text-[26px] font-medium tracking-[-0.015em] text-ink-50">
+            <h2 className="mt-2 max-w-[620px] font-display text-[26px] font-semibold tracking-[-0.015em] text-ink-50">
               Signal to decision, without dropping the thread.
             </h2>
             <div className="mt-8 grid gap-px overflow-hidden rounded-[3px] border border-[color:var(--hairline)] bg-[color:var(--hairline)] md:grid-cols-5">
@@ -305,7 +305,7 @@ export function LandingPage() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <div className="label-micro text-signal-cyanBright">The workspace</div>
-                <h2 className="mt-2 text-[26px] font-medium tracking-[-0.015em] text-ink-50">Fourteen modules, one state</h2>
+                <h2 className="mt-2 font-display text-[26px] font-semibold tracking-[-0.015em] text-ink-50">Fourteen modules, one state</h2>
               </div>
               <div className="flex gap-4 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-500">
                 <span className="flex items-center gap-1"><Siren size={10} /> operate</span>
@@ -336,7 +336,7 @@ export function LandingPage() {
           <div className="mx-auto grid max-w-[1180px] gap-8 px-5 py-14 lg:grid-cols-[0.9fr_1.1fr]">
             <div>
               <div className="label-micro text-signal-amber">Stated plainly</div>
-              <h2 className="mt-2 text-[26px] font-medium tracking-[-0.015em] text-ink-50">
+              <h2 className="mt-2 font-display text-[26px] font-semibold tracking-[-0.015em] text-ink-50">
                 A demonstration that does not pretend to be a deployment.
               </h2>
               <p className="mt-3 text-[12px] leading-relaxed text-ink-400">
@@ -373,7 +373,7 @@ export function LandingPage() {
           <div className="relative mx-auto max-w-[1180px] px-5 py-16">
             <div className="flex flex-wrap items-center justify-between gap-6 rounded-[3px] border border-signal-cyan/20 bg-signal-cyan/[0.035] px-6 py-7">
               <div>
-                <h2 className="text-[22px] font-medium tracking-[-0.01em] text-ink-50">Walk the failure path yourself.</h2>
+                <h2 className="font-display text-[22px] font-semibold tracking-[-0.01em] text-ink-50">Walk the failure path yourself.</h2>
                 <p className="mt-1.5 max-w-[520px] text-[11.5px] leading-relaxed text-ink-400">
                   Trip a feeder, watch the cascade reach the sump, the forecast, the production exposure and the incident
                   record. Then branch the scenario and compare.

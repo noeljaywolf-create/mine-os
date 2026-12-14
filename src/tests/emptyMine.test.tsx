@@ -165,6 +165,15 @@ describe('no asset-specific hardcoding in generic production code', () => {
     expect(result.ok).toBe(true);
     expect(useMineStore.getState().baseAssumptions.rainfallScenarioMultiplier).toBe(3);
     expect((useMineStore.getState().baseAssumptions as any).notARealAssumption).toBeUndefined();
+    // The shipped pilot sample bundle (24 h of 5-minute level + flow) also loads.
+    const sampleConfig = readFileSync(join(process.cwd(), 'pilot-data/sample/site.config.json'), 'utf8');
+    const sampleTelemetry = readFileSync(join(process.cwd(), 'pilot-data/sample/telemetry.csv'), 'utf8');
+    const sampleResult = await useMineStore.getState().loadPilotBundle({
+      config: textFile(sampleConfig, 'site.config.json', 'application/json'),
+      telemetry: textFile(sampleTelemetry, 'telemetry.csv', 'text/csv'),
+    });
+    expect(sampleResult.ok).toBe(true);
+    expect(useMineStore.getState().pilot.dataset?.samples.length).toBeGreaterThan(500);
     useMineStore.getState().unloadPilot();
   });
 

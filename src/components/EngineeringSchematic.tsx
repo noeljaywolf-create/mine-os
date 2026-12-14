@@ -38,11 +38,11 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
     return () => observer.disconnect();
   }, []);
   const color = (id: string) => {
-    if (selection === id) return '#6fd3e6';
+    if (selection === id) return '#20D6E8';
     const status = world.assets[id]?.status;
     if (status === 'failed' || status === 'blocked') return '#f28b8b';
     if (status === 'degraded' || status === 'exposed') return '#edbd70';
-    return related.has(id) ? '#6fd3e6' : '#a8bfd4';
+    return related.has(id) ? '#20D6E8' : '#a8bfd4';
   };
   const card = (id: string, x: number, y: number, label: string, detail: string, options: {
     status?: string; fill?: number; selectable?: boolean;
@@ -57,17 +57,17 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       <foreignObject x={x} y={y} width={W} height={H - (options.fill === undefined ? 0 : 12)} pointerEvents="none">
         <div style={{ display: 'flex', height: '100%', flexDirection: 'column', justifyContent: 'space-between', padding: 12, boxSizing: 'border-box', gap: 4 }}>
           <div style={{ color: '#ecf4ff', fontSize: 13, lineHeight: '18px', fontWeight: 600, overflowWrap: 'anywhere' }}>{label}</div>
-          <div style={{ color: '#b7c7d6', fontSize: 12, lineHeight: '17px', overflowWrap: 'anywhere' }}>{detail}</div>
+          <div style={{ color: '#AAB5BC', fontSize: 12, lineHeight: '17px', overflowWrap: 'anywhere' }}>{detail}</div>
           <div style={{ color: color(id), fontSize: 10, lineHeight: '14px', letterSpacing: '0.06em', textTransform: 'uppercase' }}>{options.status ?? world.assets[id]?.status ?? 'Model boundary'}</div>
         </div>
       </foreignObject>
       {options.fill !== undefined && <><rect x={x + 12} y={y + H - 13} width={W - 24} height={5} rx={2} fill="#3a5268" />
-        <rect x={x + 12} y={y + H - 13} width={(W - 24) * Math.min(1, Math.max(0, options.fill))} height={5} rx={2} fill="#6fd3e6" /></>}
+        <rect x={x + 12} y={y + H - 13} width={(W - 24) * Math.min(1, Math.max(0, options.fill))} height={5} rx={2} fill="#20D6E8" /></>}
     </g>;
   };
   const wire = (key: string, d: string, active = true, flow = false) => <path key={key} d={d} fill="none" stroke={active ? '#68c8d8' : '#7e97ad'} strokeWidth={active ? 2.5 : 2}
     strokeDasharray={flow && active ? '8 6' : active ? undefined : '5 5'} markerEnd={`url(#${marker})`} className={flow && active ? 'schematic-flow' : undefined} />;
-  const caption = (x: number, y: number, text: string) => <text x={x} y={y} fill="#b7c7d6" fontSize={12} fontWeight={500}>{text}</text>;
+  const caption = (x: number, y: number, text: string) => <text x={x} y={y} fill="#AAB5BC" fontSize={12} fontWeight={500}>{text}</text>;
   let width = 1100;
   let height = 640;
   let drawing: ReactNode;
@@ -88,7 +88,7 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       const y = top; top += row.height;
       const zoneY = y + 276 + row.pumpRows * 160;
       return <g key={row.level.id}>
-        <rect x={120} y={y + 8} width={width - 144} height={row.height - 24} rx={12} fill="#0d1722" stroke="#3d5a76" />
+        <rect x={120} y={y + 8} width={width - 144} height={row.height - 24} rx={12} fill="#181F24" stroke="#34434B" />
         <path d={`M98 ${y + 46}H${width - 40}`} stroke="#4a6b8a" strokeWidth={2.5} />
         <circle cx={98} cy={y + 46} r={7} fill="#8ca7bd" />
         {caption(144, y + 34, `${row.level.name} · ${row.level.depthM} m below surface`)}
@@ -145,7 +145,7 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       const destination = settings.pipes?.[s.id]?.destinationSumpId;
       const targetName = mine.sumps.find(item => item.id === destination)?.name ?? 'Intermediate reservoir boundary';
       return <g key={s.id}>
-        <rect x={16} y={y} width={1068} height={rowHeight - 20} rx={12} fill="#0d1722" stroke="#3d5a76" />
+        <rect x={16} y={y} width={1068} height={rowHeight - 20} rx={12} fill="#181F24" stroke="#34434B" />
         {caption(40, y + 30, `${s.name} · ${series ? 'Series train' : 'Parallel station'} · delivered ${q.toFixed(1)} m³/h`)}
         {!series && pumps.length > 0 && <>
           {wire(`suction-trunk-${s.id}`, `M280 ${sourceY + H / 2}H340M340 ${y + 130}V${y + 130 + (pumps.length - 1) * 160}`, q > 0)}

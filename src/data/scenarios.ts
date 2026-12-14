@@ -140,6 +140,61 @@ export const SCENARIO_TEMPLATES: ScenarioTemplate[] = [
       };
     },
   },
+  {
+    id: 'tpl-duty-pump-trip',
+    name: 'Duty pump trip at primary station',
+    shortName: 'Pump trip',
+    description:
+      'The primary station duty pump trips to maintenance at scenario start. The station must hold level on its remaining units while inflow continues.',
+    hypothesis:
+      'Loss of the duty pump reduces station capability below inflow; the primary sump rises until standby capacity or intervention restores the balance.',
+    severity: 'high',
+    build: (baseline, mine, nowMs) => {
+      const sump = primarySump(mine);
+      const pump = dutyPump(mine, sump?.id);
+      return {
+        name: `Duty pump trip — ${pump?.name ?? 'primary pump'}`,
+        description:
+          `${pump?.name ?? 'Primary duty pump'} is held in maintenance from scenario start. ${sump?.name ?? 'Primary sump'} inflow continues against reduced station capability.`,
+        hypothesis:
+          'Without the duty unit the station cannot hold level at baseline inflow; storage rises toward the configured thresholds.',
+        createdBy: 'Demonstration library',
+        nowMs,
+        seed: baseline.seed + 505,
+        tags: ['mechanical', 'dewatering'],
+        overrides: { pumpOverrides: pump ? { [pump.id]: { mode: 'maintenance' as const } } : {} },
+      };
+    },
+  },
+  {
+    id: 'tpl-degraded-feeder',
+    name: 'Degraded feeder with wet shift',
+    shortName: 'Degraded supply',
+    description:
+      'The primary feeder operates degraded (partial supply) while rainfall inflow is elevated. Pumps compete for a rationed motor budget.',
+    hypothesis:
+      'A degraded feeder rations supply across the station; combined with elevated inflow the primary sump fills faster than either condition alone.',
+    severity: 'medium',
+    build: (baseline, mine, nowMs) => {
+      const feeder = primaryFeeder(mine);
+      const sump = primarySump(mine);
+      return {
+        name: `Degraded ${feeder?.name ?? 'feeder'} + wet shift`,
+        description:
+          `${feeder?.name ?? 'Primary feeder'} is degraded from scenario start and rainfall multiplier is 1.3. ${sump?.name ?? 'Primary sump'} inflow rises while its pumps share a rationed supply.`,
+        hypothesis:
+          'Partial supply plus elevated inflow overwhelms the primary station before any single threshold is crossed.',
+        createdBy: 'Demonstration library',
+        nowMs,
+        seed: baseline.seed + 606,
+        tags: ['electrical', 'hydrology'],
+        overrides: {
+          feederOverrides: feeder ? { [feeder.id]: { status: 'degraded' as const } } : {},
+          assumptions: { rainfallScenarioMultiplier: 1.3 },
+        },
+      };
+    },
+  },
 ];
 
 export function buildLibrary(baseline: Scenario, mine: MineDefinition, nowMs: number): Scenario[] {

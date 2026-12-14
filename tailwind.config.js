@@ -5,40 +5,49 @@ export default {
   theme: {
     extend: {
       colors: {
+        // MINE-OS C+D identity: obsidian/graphite/steel surfaces, slate borders,
+        // ice-white text; sand/copper are restrained industrial accents and
+        // electric cyan is the intelligence signature.
         ink: {
-          950: '#070B12',
-          900: '#0B1220',
-          850: '#0F1725',
-          800: '#141C2B',
-          750: '#1A2333',
-          700: '#212B3D',
-          600: '#2C3748',
-          500: '#3A4658',
-          400: '#5A6779',
-          300: '#8494A6',
-          200: '#B6C1CE',
-          100: '#DCE3EA',
-          50: '#F1F4F7',
+          950: '#101418',
+          900: '#181F24',
+          850: '#222C33',
+          800: '#29353D',
+          750: '#2F3D46',
+          700: '#34434B',
+          600: '#42535C',
+          500: '#54666F',
+          400: '#84919A',
+          300: '#AAB5BC',
+          200: '#CBD6DB',
+          100: '#EAF0F2',
+          50: '#F5F9FA',
         },
         paper: {
-          DEFAULT: '#F4F2ED',
-          dim: '#E5E2DA',
-          dark: '#2A2E33',
+          DEFAULT: '#EAF0F2',
+          dim: '#AAB5BC',
+          dark: '#222C33',
+        },
+        brand: {
+          sand: '#C6B99D',
+          copper: '#B87945',
+          cyan: '#20D6E8',
         },
         signal: {
-          blue: '#2F6FEB',
-          cyan: '#2BB3D6',
-          cyanBright: '#4FD1E5',
-          teal: '#1F9C93',
-          green: '#1E9E5A',
-          amber: '#D98A0B',
-          red: '#D33F3F',
-          violet: '#7A5AF8',
+          blue: '#20D6E8',
+          cyan: '#20D6E8',
+          cyanBright: '#7AE7F5',
+          teal: '#B87945',
+          green: '#22C55E',
+          amber: '#F5A623',
+          red: '#EF4444',
+          violet: '#A78BFA',
         },
       },
       fontFamily: {
-        sans: ['"Inter var"', 'Inter', 'Segoe UI', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'SFMono-Regular', 'Consolas', '"Liberation Mono"', 'monospace'],
+        sans: ['Inter', '"Inter var"', 'Segoe UI', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['"Space Grotesk"', 'Inter', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', 'SFMono-Regular', 'Consolas', '"Liberation Mono"', 'monospace'],
       },
       fontSize: {
         '2xs': ['0.6875rem', { lineHeight: '1rem' }],
@@ -49,7 +58,7 @@ export default {
       },
       backgroundImage: {
         'grid-fine':
-          'linear-gradient(to right, rgba(148,163,184,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.06) 1px, transparent 1px)',
+          'linear-gradient(to right, #29353D 1px, transparent 1px), linear-gradient(to bottom, #29353D 1px, transparent 1px)',
       },
       keyframes: {
         pulseSoft: {

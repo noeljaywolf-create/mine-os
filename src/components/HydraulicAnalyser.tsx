@@ -43,15 +43,15 @@ export function HydraulicAnalyser() {
     const duty = state?.hydraulic?.status === 'solved' ? [stationFlow, state.hydraulic.headM] : null;
     return {
       backgroundColor: 'transparent',
-      tooltip: { trigger: 'axis', axisPointer: { type: 'cross', label: { backgroundColor: '#1e293b', color: '#e2e8f0' } }, backgroundColor: '#0F172A', borderColor: '#3A4658', textStyle: { color: '#e2e8f0', fontSize: 12 } },
-      legend: { top: 0, left: 'center', itemGap: 18, icon: 'roundRect', textStyle: { color: '#E2E8F0', fontSize: 11 } },
+      tooltip: { trigger: 'axis', axisPointer: { type: 'cross', label: { backgroundColor: '#1e293b', color: '#EAF0F2' } }, backgroundColor: '#101418', borderColor: '#42535C', textStyle: { color: '#EAF0F2', fontSize: 12 } },
+      legend: { top: 0, left: 'center', itemGap: 18, icon: 'roundRect', textStyle: { color: '#EAF0F2', fontSize: 11 } },
       grid: { left: 60, right: 28, top: 44, bottom: 56 },
-      xAxis: { type: 'value', name: 'Flow rate Q (m³/h)', nameLocation: 'middle', nameGap: 34, min: 0, max: maxFlow, axisLine: { lineStyle: { color: '#475569' } }, axisLabel: { color: '#CBD5E1' }, splitLine: { lineStyle: { color: '#263242' } } },
-      yAxis: { type: 'value', name: 'Head H (m)', nameLocation: 'middle', nameGap: 44, min: 0, max: maxHead, axisLine: { lineStyle: { color: '#475569' } }, axisLabel: { color: '#CBD5E1' }, splitLine: { lineStyle: { color: '#263242' } } },
+      xAxis: { type: 'value', name: 'Flow rate Q (m³/h)', nameLocation: 'middle', nameGap: 34, min: 0, max: maxFlow, axisLine: { lineStyle: { color: '#34434B' } }, axisLabel: { color: '#AAB5BC' }, splitLine: { lineStyle: { color: '#29353D' } } },
+      yAxis: { type: 'value', name: 'Head H (m)', nameLocation: 'middle', nameGap: 44, min: 0, max: maxHead, axisLine: { lineStyle: { color: '#34434B' } }, axisLabel: { color: '#AAB5BC' }, splitLine: { lineStyle: { color: '#29353D' } } },
       series: [
-        { name: 'Pump curve (station)', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: '#22d3ee', width: 3 }, areaStyle: { color: '#22d3ee', opacity: 0.18 }, z: 2 },
+        { name: 'Pump curve (station)', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: '#20D6E8', width: 3 }, areaStyle: { color: '#20D6E8', opacity: 0.18 }, z: 2 },
         { name: 'System curve', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.systemHeadM]), lineStyle: { color: '#f59e0b', width: 2.5, type: 'dashed' }, z: 2 },
-        ...(duty ? [{ name: 'Operating duty', type: 'scatter', data: [duty], symbol: 'circle', symbolSize: 14, itemStyle: { color: '#34d399', borderColor: '#ecfeff', borderWidth: 2, shadowBlur: 10, shadowColor: 'rgba(52,211,153,0.4)' }, label: { show: true, position: 'top', distance: 10, color: '#d1fae5', fontSize: 10, lineHeight: 14, formatter: () => `Duty point\n${stationFlow.toFixed(1)} m³/h · ${(state?.hydraulic?.headM ?? 0).toFixed(1)} m` }, markLine: { silent: true, symbol: ['none', 'none'], lineStyle: { color: '#34d399', type: 'dotted', width: 1.5 }, label: { show: false }, data: [{ xAxis: stationFlow }, { yAxis: state?.hydraulic?.headM ?? 0 }] }, z: 10 } as any] : []),
+        ...(duty ? [{ name: 'Operating duty', type: 'scatter', data: [duty], symbol: 'circle', symbolSize: 14, itemStyle: { color: '#22C55E', borderColor: '#EAF0F2', borderWidth: 2, shadowBlur: 10, shadowColor: 'rgba(52,211,153,0.4)' }, label: { show: true, position: 'top', distance: 10, color: '#d1fae5', fontSize: 10, lineHeight: 14, formatter: () => `Duty point\n${stationFlow.toFixed(1)} m³/h · ${(state?.hydraulic?.headM ?? 0).toFixed(1)} m` }, markLine: { silent: true, symbol: ['none', 'none'], lineStyle: { color: '#22C55E', type: 'dotted', width: 1.5 }, label: { show: false }, data: [{ xAxis: stationFlow }, { yAxis: state?.hydraulic?.headM ?? 0 }] }, z: 10 } as any] : []),
       ],
     };
   }, [series, stationFlow, state?.hydraulic, pipe.staticHeadM]);

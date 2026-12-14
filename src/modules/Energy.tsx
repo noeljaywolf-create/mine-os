@@ -99,8 +99,8 @@ export function Energy() {
             <BarChart
               categories={demandByFeeder.map((row) => row.feeder.name.replace('Feeder ', 'F-'))}
               series={[
-                { name: 'connected load', data: demandByFeeder.map((row) => Number(row.load.toFixed(0))), color: '#65D6E8' },
-                { name: 'firm capability', data: demandByFeeder.map((row) => Number(row.capacityKw.toFixed(0))), color: '#A9B8CA' },
+                { name: 'connected load', data: demandByFeeder.map((row) => Number(row.load.toFixed(0))), color: '#20D6E8' },
+                { name: 'firm capability', data: demandByFeeder.map((row) => Number(row.capacityKw.toFixed(0))), color: '#AAB5BC' },
               ]}
               height={210}
               yName="kW"
@@ -112,7 +112,7 @@ export function Energy() {
               <div className="label-micro mb-1">Total measured feeder power over scenario time (h)</div>
               <TrendChart
                 categories={categories}
-                series={[{ name: 'measured load', data: loadSeries.map((value) => Number(value.toFixed(1))), color: '#6fd3e6', area: true }]}
+                series={[{ name: 'measured load', data: loadSeries.map((value) => Number(value.toFixed(1))), color: '#20D6E8', area: true }]}
                 height={150}
                 yName="kW"
               />

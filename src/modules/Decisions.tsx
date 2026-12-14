@@ -203,7 +203,7 @@ export function Decisions() {
                   </thead>
                   <tbody>
                     {selected.options.map((option) => (
-                      <tr key={option.id} className={option.selected ? 'bg-[#12301f]' : undefined}>
+                      <tr key={option.id} className={option.selected ? 'bg-[#0F2B1A]' : undefined}>
                         <Td className="text-[11px] text-ink-100">{option.label}</Td>
                         <Td className="max-w-[240px] text-2xs text-ink-400">{option.summary}</Td>
                         <Td className="max-w-[180px] text-2xs text-ink-500">{option.prerequisites.join(' · ') || '—'}</Td>

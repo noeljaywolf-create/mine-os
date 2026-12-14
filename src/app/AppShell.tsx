@@ -116,7 +116,7 @@ export function AppShell() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-ink-950 p-4 text-ink-100">
         <div className="w-full max-w-md rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 p-4 shadow-lift">
-          <div className="mb-2 flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-[2px] border border-signal-cyan bg-ink-800 font-mono text-[11px] font-semibold text-signal-cyanBright">MO</span><div><div className="font-mono text-[11px] uppercase tracking-[0.2em]">Mine OS Pilot Access</div><div className="text-[10px] text-ink-500">Local role-based sign-in (pilot ops). Not enterprise IAM.</div></div></div>
+          <div className="mb-2 flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-[2px] border border-brand-copper bg-brand-copper font-display text-[11px] font-bold text-ink-950">MO</span><div><div className="font-mono text-[11px] uppercase tracking-[0.2em]">Mine OS Pilot Access</div><div className="text-[10px] text-ink-500">Local role-based sign-in (pilot ops). Not enterprise IAM.</div></div></div>
           <div className="space-y-2">
             <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Operator name</div><input value={loginName} onChange={e => setLoginName(e.target.value)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100" placeholder="Your name" /></label>
             <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Role</div><select value={loginRole ?? ''} onChange={e => setLoginRole(e.target.value as UserRole)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100"><option value="" disabled>Select a role</option>{ROLES.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
@@ -138,7 +138,7 @@ export function AppShell() {
         </IconButton>
 
         <NavLink to="/app" className="flex shrink-0 items-center gap-2 pr-1">
-          <span className="grid h-7 w-7 place-items-center rounded-[2px] border border-signal-cyan bg-ink-800 font-mono text-[11px] font-semibold tracking-tight text-signal-cyanBright">
+          <span className="grid h-7 w-7 place-items-center rounded-[2px] border border-brand-copper bg-brand-copper font-display text-[11px] font-bold tracking-tight text-ink-950">
             MO
           </span>
           <span className="hidden leading-none sm:block">
@@ -321,7 +321,7 @@ export function AppShell() {
                         end={module.path === '/app'}
                         className={({ isActive }) =>
                           cx(
-                            'group relative flex items-center gap-2 rounded-[2px] px-2 py-[7px] text-[11.5px] transition-colors',
+                            'group relative flex items-center gap-2 rounded-[2px] px-2 py-[7px] text-[13px] font-medium transition-colors',
                             isActive
                               ? 'bg-ink-800 text-ink-50'
                               : 'text-ink-400 hover:bg-ink-900 hover:text-ink-100',
@@ -336,7 +336,7 @@ export function AppShell() {
                             <Icon size={13} className={isActive ? 'text-signal-cyanBright' : 'text-ink-500 group-hover:text-ink-300'} />
                             <span className="truncate">{module.short}</span>
                             {module.id === 'incidents' && openIncidents > 0 && (
-                              <span className="ml-auto rounded-[2px] bg-signal-red/20 px-1 font-mono text-[9px] text-signal-red">
+                              <span className="ml-auto rounded-[2px] border border-signal-red bg-ink-800 px-1 font-mono text-[9px] text-signal-red">
                                 {openIncidents}
                               </span>
                             )}

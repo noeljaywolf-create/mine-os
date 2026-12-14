@@ -13,10 +13,10 @@ const ICON = {
 };
 
 const TONE = {
-  info: 'border-signal-blue bg-[#16283f] text-[#bcd2ff]',
-  success: 'border-signal-green bg-[#12301f] text-[#a7e8c3]',
-  warning: 'border-signal-amber bg-[#2e2108] text-[#f5ce8a]',
-  error: 'border-signal-red bg-[#331619] text-[#ffb3b3]',
+  info: 'border-signal-blue bg-[#0E2A30] text-[#7AE7F5]',
+  success: 'border-signal-green bg-[#0F2B1A] text-[#7BE3A8]',
+  warning: 'border-signal-amber bg-[#2B1E08] text-[#F8C56B]',
+  error: 'border-signal-red bg-[#33161A] text-[#FF9D9D]',
 };
 
 export function Toasts() {

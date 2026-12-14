@@ -30,23 +30,23 @@ type AssetNodeData = {
 type AssetNode = Node<AssetNodeData, 'asset'>;
 
 const STATUS_STROKE: Record<AssetStatus, string> = {
-  operational: '#1E9E5A',
-  degraded: '#D98A0B',
-  failed: '#D33F3F',
-  blocked: '#D33F3F',
-  exposed: '#D98A0B',
-  standby: '#2BB3D6',
-  offline: '#5A6779',
+  operational: '#22C55E',
+  degraded: '#F5A623',
+  failed: '#EF4444',
+  blocked: '#EF4444',
+  exposed: '#F5A623',
+  standby: '#20D6E8',
+  offline: '#71828C',
 };
 
 const STATUS_FILL: Record<AssetStatus, string> = {
-  operational: '#12251b',
-  degraded: '#2b2110',
+  operational: '#10241A',
+  degraded: '#2B1E08',
   failed: '#33161a',
   blocked: '#33161a',
-  exposed: '#2b2110',
-  standby: '#10242e',
-  offline: '#1a2333',
+  exposed: '#2B1E08',
+  standby: '#0C262B',
+  offline: '#222C33',
 };
 
 function AssetNodeView({ data }: NodeProps<AssetNode>) {
@@ -174,7 +174,7 @@ export function DependencyGraph({
         const targetState = derived.assetStates[dep.to];
         const failed = sourceState?.status === 'failed' || sourceState?.status === 'blocked';
         const degraded = sourceState?.status === 'degraded' || targetState?.status === 'degraded';
-        const color = failed ? '#D33F3F' : degraded ? '#D98A0B' : dep.criticality >= 4 ? '#8aa5be' : '#5a7a99';
+        const color = failed ? '#EF4444' : degraded ? '#F5A623' : dep.criticality >= 4 ? '#AAB5BC' : '#71828C';
         const related = !focusId || dep.from === focusId || dep.to === focusId;
         return {
           id: dep.id,
@@ -215,7 +215,7 @@ export function DependencyGraph({
         }}
         className="bg-ink-950"
       >
-        <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#2c3748" />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#34434B" />
         <Controls showInteractive={false} position="bottom-right" />
       </ReactFlow>
       <div className="pointer-events-none absolute left-2 top-2 rounded-[2px] border border-ink-600 bg-ink-900 px-2 py-1">

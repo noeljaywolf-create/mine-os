@@ -33,18 +33,18 @@ echarts.use([
 ]);
 
 export const CHART_COLORS = {
-  grid: '#2C3748',
-  axis: '#A8BCCB',
-  label: '#CBD5E1',
-  text: '#F1F4F7',
-  blue: '#78AFFF',
-  cyan: '#65D6E8',
-  cyanBright: '#8AE8F4',
-  green: '#69D8A2',
-  amber: '#F4C06A',
-  red: '#FF8A8A',
-  violet: '#7A5AF8',
-  teal: '#1F9C93',
+  grid: '#34434B',
+  axis: '#71828C',
+  label: '#AAB5BC',
+  text: '#EAF0F2',
+  blue: '#20D6E8',
+  cyan: '#20D6E8',
+  cyanBright: '#7AE7F5',
+  green: '#22C55E',
+  amber: '#F5A623',
+  red: '#EF4444',
+  violet: '#A78BFA',
+  teal: '#B87945',
 };
 
 export function baseGrid(overrides?: Partial<{ top: number; bottom: number; left: number; right: number }>) {
@@ -61,7 +61,7 @@ export function axisStyle() {
   return {
     axisLine: { lineStyle: { color: CHART_COLORS.grid } },
     axisTick: { show: false },
-    axisLabel: { color: CHART_COLORS.label, fontSize: 10, fontFamily: 'JetBrains Mono, Consolas, monospace' },
+    axisLabel: { color: CHART_COLORS.label, fontSize: 10, fontFamily: 'IBM Plex Mono, Consolas, monospace' },
     splitLine: { lineStyle: { color: CHART_COLORS.grid, type: 'dashed' as const } },
   };
 }
@@ -69,10 +69,10 @@ export function axisStyle() {
 export function tooltipStyle() {
   return {
     backgroundColor: '#0B1220',
-    borderColor: '#3A4658',
+    borderColor: '#42535C',
     borderWidth: 1,
     padding: [8, 10] as [number, number],
-    textStyle: { color: '#DCE3EA', fontSize: 11 },
+    textStyle: { color: '#EAF0F2', fontSize: 11 },
     extraCssText: 'box-shadow: 0 18px 40px -20px rgba(0,0,0,0.9); border-radius: 2px;',
   };
 }

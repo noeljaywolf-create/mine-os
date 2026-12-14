@@ -32,7 +32,7 @@ export function trendOption(args: {
     tooltip: {
       trigger: 'axis',
       ...tooltipStyle(),
-      axisPointer: { type: 'line', lineStyle: { color: '#64748B', width: 1.5 } },
+      axisPointer: { type: 'line', lineStyle: { color: '#71828C', width: 1.5 } },
     },
     xAxis: {
       type: 'category',
@@ -43,7 +43,7 @@ export function trendOption(args: {
       axisLabel: {
         color: CHART_COLORS.label,
         fontSize: 10,
-        fontFamily: 'JetBrains Mono, Consolas, monospace',
+        fontFamily: 'IBM Plex Mono, Consolas, monospace',
         formatter: args.xFormatter ? (value: number | string) => args.xFormatter!(Number(value)) : undefined,
       },
     },
@@ -109,7 +109,7 @@ export function barOption(args: {
     axisLabel: {
       color: CHART_COLORS.label,
       fontSize: 10,
-      fontFamily: 'JetBrains Mono, Consolas, monospace',
+      fontFamily: 'IBM Plex Mono, Consolas, monospace',
       interval: 0,
       overflow: 'truncate' as const,
       width: 92,
@@ -175,7 +175,7 @@ export function forecastOption(args: {
         const point = args.points[index];
         if (!point) return '';
         return [
-          `<div style="font-family:monospace;font-size:10px;color:#8494A6">T+${(point.tSec / 3600).toFixed(2)} h</div>`,
+          `<div style="font-family:monospace;font-size:10px;color:#AAB5BC">T+${(point.tSec / 3600).toFixed(2)} h</div>`,
           `<div style="margin-top:4px">Level <b>${point.levelM.toFixed(2)} m</b></div>`,
           `<div>Band ${point.levelLowM.toFixed(2)} – ${point.levelHighM.toFixed(2)} m</div>`,
           `<div>In ${point.inflowM3h.toFixed(0)} / Out ${point.outflowM3h.toFixed(0)} m³/h</div>`,
@@ -191,7 +191,7 @@ export function forecastOption(args: {
       axisLabel: {
         color: CHART_COLORS.label,
         fontSize: 10,
-        fontFamily: 'JetBrains Mono, Consolas, monospace',
+        fontFamily: 'IBM Plex Mono, Consolas, monospace',
         formatter: (value: number | string) => `${Number(value).toFixed(0)}h`,
       },
     },
@@ -278,7 +278,7 @@ export function gaugeOption(args: {
         axisLine: {
           lineStyle: {
             width: 6,
-            color: (args.thresholds ?? [{ value: args.max, color: '#2C3748' }]).map((t) => [t.value / args.max, t.color]),
+            color: (args.thresholds ?? [{ value: args.max, color: '#34434B' }]).map((t) => [t.value / args.max, t.color]),
           },
         },
         pointer: { show: false },
@@ -291,14 +291,14 @@ export function gaugeOption(args: {
           offsetCenter: [0, '32%'],
           color: CHART_COLORS.label,
           fontSize: 9,
-          fontFamily: 'JetBrains Mono, Consolas, monospace',
+          fontFamily: 'IBM Plex Mono, Consolas, monospace',
         },
         detail: {
           valueAnimation: true,
           offsetCenter: [0, '-2%'],
           color: CHART_COLORS.text,
           fontSize: 20,
-          fontFamily: 'JetBrains Mono, Consolas, monospace',
+          fontFamily: 'IBM Plex Mono, Consolas, monospace',
           formatter: (value: number) => `${value.toFixed(0)}`,
         },
         data: [{ value: args.value, name: `${args.label} · ${args.unit}` }],
@@ -329,7 +329,7 @@ export function heatmapOption(args: {
       data: args.xLabels,
       ...axisStyle(),
       splitLine: { show: false },
-      axisLabel: { color: CHART_COLORS.label, fontSize: 10, fontFamily: 'JetBrains Mono, monospace' },
+      axisLabel: { color: CHART_COLORS.label, fontSize: 10, fontFamily: 'IBM Plex Mono, monospace' },
     },
     yAxis: {
       type: 'category',
@@ -348,14 +348,14 @@ export function heatmapOption(args: {
       itemWidth: 10,
       itemHeight: 80,
       textStyle: { color: CHART_COLORS.label, fontSize: 9 },
-      inRange: { color: ['#0F1725', '#1F4E8C', '#2BB3D6', '#1E9E5A', '#D98A0B', '#D33F3F'] },
+      inRange: { color: ['#222C33', '#29353D', '#20D6E8', '#22C55E', '#F5A623', '#EF4444'] },
     },
     series: [
       {
         type: 'heatmap',
         data: args.data,
-        itemStyle: { borderColor: '#070B12', borderWidth: 1 },
-        emphasis: { itemStyle: { borderColor: '#DCE3EA', borderWidth: 1 } },
+        itemStyle: { borderColor: '#101418', borderWidth: 1 },
+        emphasis: { itemStyle: { borderColor: '#EAF0F2', borderWidth: 1 } },
       },
     ],
   };

@@ -26,13 +26,13 @@ export type Tone = 'neutral' | 'blue' | 'cyan' | 'teal' | 'green' | 'amber' | 'r
 
 const TONE_SOFT: Record<Tone, string> = {
   neutral: 'border-ink-500 bg-ink-750 text-ink-100',
-  blue: 'border-signal-blue bg-[#16283f] text-[#bcd2ff]',
-  cyan: 'border-signal-cyan bg-[#0f2a36] text-[#a5eaf7]',
-  teal: 'border-signal-teal bg-[#0e2b29] text-[#9be3dc]',
-  green: 'border-signal-green bg-[#12301f] text-[#a7e8c3]',
-  amber: 'border-signal-amber bg-[#2e2108] text-[#f5ce8a]',
-  red: 'border-signal-red bg-[#331619] text-[#ffb3b3]',
-  violet: 'border-signal-violet bg-[#241b45] text-[#cbc0ff]',
+  blue: 'border-signal-blue bg-[#0E2A30] text-[#7AE7F5]',
+  cyan: 'border-signal-cyan bg-[#0E2A30] text-[#7AE7F5]',
+  teal: 'border-signal-teal bg-[#2E1E12] text-[#D9A679]',
+  green: 'border-signal-green bg-[#0F2B1A] text-[#7BE3A8]',
+  amber: 'border-signal-amber bg-[#2B1E08] text-[#F8C56B]',
+  red: 'border-signal-red bg-[#33161A] text-[#FF9D9D]',
+  violet: 'border-signal-violet bg-[#241B3D] text-[#C4B5FD]',
 };
 
 const TONE_SOLID: Record<Tone, string> = {
@@ -48,13 +48,13 @@ const TONE_SOLID: Record<Tone, string> = {
 
 const TONE_TEXT: Record<Tone, string> = {
   neutral: 'text-ink-200',
-  blue: 'text-[#7fa8f5]',
+  blue: 'text-[#7AE7F5]',
   cyan: 'text-signal-cyanBright',
-  teal: 'text-[#5fd0c7]',
-  green: 'text-[#4cc383]',
-  amber: 'text-[#e8ad4a]',
-  red: 'text-[#ef7d7d]',
-  violet: 'text-[#b3a0ff]',
+  teal: 'text-[#D9A679]',
+  green: 'text-[#22C55E]',
+  amber: 'text-[#F5A623]',
+  red: 'text-[#EF4444]',
+  violet: 'text-[#A78BFA]',
 };
 
 export function toneText(tone: Tone): string {
@@ -140,7 +140,7 @@ export function Panel({
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[color:var(--hairline)] px-3.5 py-2.5">
           <div className="min-w-0">
             {eyebrow && <div className="label-micro mb-1 text-ink-400">{eyebrow}</div>}
-            {title && <h2 className="truncate text-[13px] font-medium tracking-tight text-ink-50">{title}</h2>}
+            {title && <h2 className="truncate text-[15px] font-semibold tracking-tight text-ink-50">{title}</h2>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-1.5">{actions}</div>}
         </header>
@@ -315,7 +315,7 @@ export function Metric({
     <div className={cx('min-w-0', className)}>
       <div className="label-micro truncate">{label}</div>
       <div className="mt-1 flex items-baseline gap-1.5">
-        <span className={cx('text-[19px] leading-none tracking-tight', mono && 'num', TONE_TEXT[tone])}>{value}</span>
+        <span className={cx('font-display text-[32px] font-bold leading-none tracking-tight', mono && 'num', TONE_TEXT[tone])}>{value}</span>
         {unit && <span className="font-mono text-2xs text-ink-400">{unit}</span>}
         {delta}
       </div>
@@ -720,14 +720,14 @@ export function Sparkline({
   const path = points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
   const stroke =
     tone === 'red'
-      ? '#D33F3F'
+      ? '#EF4444'
       : tone === 'amber'
-        ? '#D98A0B'
+        ? '#F5A623'
         : tone === 'green'
-          ? '#1E9E5A'
+          ? '#22C55E'
           : tone === 'blue'
             ? '#2F6FEB'
-            : '#2BB3D6';
+            : '#20D6E8';
   const markerY =
     marker === undefined ? null : height - ((marker - min) / span) * (height - 2) - 1;
   return (
