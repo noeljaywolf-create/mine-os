@@ -31,20 +31,20 @@ type AssetNode = Node<AssetNodeData, 'asset'>;
 
 const STATUS_STROKE: Record<AssetStatus, string> = {
   operational: '#22C55E',
-  degraded: '#F5A623',
+  degraded: '#C6B99D',
   failed: '#EF4444',
   blocked: '#EF4444',
-  exposed: '#F5A623',
+  exposed: '#C6B99D',
   standby: '#20D6E8',
   offline: '#71828C',
 };
 
 const STATUS_FILL: Record<AssetStatus, string> = {
   operational: '#10241A',
-  degraded: '#2B1E08',
+  degraded: '#2A2519',
   failed: '#33161a',
   blocked: '#33161a',
-  exposed: '#2B1E08',
+  exposed: '#2A2519',
   standby: '#0C262B',
   offline: '#222C33',
 };
@@ -174,7 +174,7 @@ export function DependencyGraph({
         const targetState = derived.assetStates[dep.to];
         const failed = sourceState?.status === 'failed' || sourceState?.status === 'blocked';
         const degraded = sourceState?.status === 'degraded' || targetState?.status === 'degraded';
-        const color = failed ? '#EF4444' : degraded ? '#F5A623' : dep.criticality >= 4 ? '#AAB5BC' : '#71828C';
+        const color = failed ? '#EF4444' : degraded ? '#C6B99D' : dep.criticality >= 4 ? '#AAB5BC' : '#71828C';
         const related = !focusId || dep.from === focusId || dep.to === focusId;
         return {
           id: dep.id,

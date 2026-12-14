@@ -204,7 +204,7 @@ export const MODULES: ModuleDefinition[] = [
     id: 'telemetry',
     path: '/app/telemetry',
     label: 'Telemetry & Integrations',
-    short: 'Telemetry',
+    short: 'Integrations',
     group: 'System',
     icon: Radio,
     capability: 'view.integration',

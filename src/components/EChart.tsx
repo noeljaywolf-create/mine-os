@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
-import { BarChart, GaugeChart, HeatmapChart, LineChart, ScatterChart } from 'echarts/charts';
+import { BarChart, GaugeChart, HeatmapChart, LineChart, PieChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
+  GraphicComponent,
   GridComponent,
   LegendComponent,
   MarkAreaComponent,
@@ -20,7 +21,9 @@ echarts.use([
   BarChart,
   GaugeChart,
   HeatmapChart,
+  PieChart,
   ScatterChart,
+  GraphicComponent,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -41,10 +44,10 @@ export const CHART_COLORS = {
   cyan: '#20D6E8',
   cyanBright: '#7AE7F5',
   green: '#22C55E',
-  amber: '#F5A623',
+  amber: '#C6B99D',
   red: '#EF4444',
   violet: '#A78BFA',
-  teal: '#B87945',
+  teal: '#C6B99D',
 };
 
 export function baseGrid(overrides?: Partial<{ top: number; bottom: number; left: number; right: number }>) {

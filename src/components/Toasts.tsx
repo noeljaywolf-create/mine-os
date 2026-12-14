@@ -15,7 +15,7 @@ const ICON = {
 const TONE = {
   info: 'border-signal-blue bg-[#0E2A30] text-[#7AE7F5]',
   success: 'border-signal-green bg-[#0F2B1A] text-[#7BE3A8]',
-  warning: 'border-signal-amber bg-[#2B1E08] text-[#F8C56B]',
+  warning: 'border-signal-amber bg-[#2A2519] text-[#D8CBB2]',
   error: 'border-signal-red bg-[#33161A] text-[#FF9D9D]',
 };
 

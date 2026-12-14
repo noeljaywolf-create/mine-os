@@ -116,7 +116,7 @@ export function AppShell() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-ink-950 p-4 text-ink-100">
         <div className="w-full max-w-md rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 p-4 shadow-lift">
-          <div className="mb-2 flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-[2px] border border-brand-copper bg-brand-copper font-display text-[11px] font-bold text-ink-950">MO</span><div><div className="font-mono text-[11px] uppercase tracking-[0.2em]">Mine OS Pilot Access</div><div className="text-[10px] text-ink-500">Local role-based sign-in (pilot ops). Not enterprise IAM.</div></div></div>
+          <div className="mb-2 flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-[2px] border border-brand-sand bg-brand-sand font-display text-[11px] font-bold text-ink-950">MO</span><div><div className="font-mono text-[11px] uppercase tracking-[0.2em]">Mine OS Pilot Access</div><div className="text-[10px] text-ink-500">Local role-based sign-in (pilot ops). Not enterprise IAM.</div></div></div>
           <div className="space-y-2">
             <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Operator name</div><input value={loginName} onChange={e => setLoginName(e.target.value)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100" placeholder="Your name" /></label>
             <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Role</div><select value={loginRole ?? ''} onChange={e => setLoginRole(e.target.value as UserRole)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100"><option value="" disabled>Select a role</option>{ROLES.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
@@ -138,7 +138,7 @@ export function AppShell() {
         </IconButton>
 
         <NavLink to="/app" className="flex shrink-0 items-center gap-2 pr-1">
-          <span className="grid h-7 w-7 place-items-center rounded-[2px] border border-brand-copper bg-brand-copper font-display text-[11px] font-bold tracking-tight text-ink-950">
+          <span className="grid h-7 w-7 place-items-center rounded-[2px] border border-brand-sand bg-brand-sand font-display text-[11px] font-bold tracking-tight text-ink-950">
             MO
           </span>
           <span className="hidden leading-none sm:block">
@@ -374,7 +374,7 @@ export function AppShell() {
 
         {inspectorOpen && (
           <>
-            <div className="fixed inset-0 z-40 bg-ink-950 xl:hidden" onClick={() => setInspectorOpen(false)} />
+            <div className="fixed inset-0 z-40 bg-ink-950/70 xl:hidden" onClick={() => setInspectorOpen(false)} />
             <aside className="fixed inset-y-0 right-0 z-50 w-[336px] max-w-[90vw] border-l border-[color:var(--hairline)] bg-ink-900 shadow-lift xl:static xl:z-auto xl:w-[320px] xl:shadow-none">
               <div className="flex items-center justify-between border-b border-[color:var(--hairline)] px-3 py-1.5 xl:hidden">
                 <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-400">Inspector</span>

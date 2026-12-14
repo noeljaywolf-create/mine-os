@@ -34,13 +34,12 @@
   --surface-elevated: #29353d;
   --border: #34434b;
   --brand-sand: #c6b99d;
-  --brand-copper: #b87945;
   --brand-cyan: #20d6e8;
   --text-primary: #eaf0f2;
   --text-secondary: #aab5bc;
   --text-muted: #84919a;
   --success: #22c55e;
-  --warning: #f5a623;
+  --warning: #C6B99D;
   --critical: #ef4444;
   --info: #20d6e8;
   --ai: #a78bfa;
@@ -52,7 +51,7 @@
   --blue: #20d6e8;
   --cyan: #20d6e8;
   --green: #22c55e;
-  --amber: #f5a623;
+  --amber: #C6B99D;
   --red: #ef4444;
 }
 

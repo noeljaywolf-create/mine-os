@@ -23,7 +23,7 @@ function curveForPump(p: Pump, overrides: ScenarioOverride, pumpStates?: Record<
   };
 }
 
-const ALL_PUMP_PALETTE = ['#20D6E8', '#F5A623', '#22C55E', '#A78BFA', '#B87945', '#C6B99D', '#7AE7F5', '#EF4444'];
+const ALL_PUMP_PALETTE = ['#20D6E8', '#C6B99D', '#22C55E', '#A78BFA', '#C6B99D', '#C6B99D', '#7AE7F5', '#EF4444'];
 
 export function HydraulicAnalyser() {
   const mine = useMineStore(s => s.mine);
@@ -84,7 +84,7 @@ export function HydraulicAnalyser() {
         if (!Number.isFinite(sPipe.staticHeadM) || sPipe.diameterM <= 0) continue;
         const stationMax = Math.max(10, ...mine.pumps.filter(p => p.sumpId === sump.id).map(p => p.ratedFlowM3h)) * 1.3;
         const samples = curveSamples([], sPipe, stationMax);
-        allSeries.push({ name: `${sump.name} system`, type: 'line', smooth: 0.2, showSymbol: false, data: samples.map(s2 => [s2.flowM3h, s2.systemHeadM]), lineStyle: { color: '#F5A623', width: 1.5, type: 'dashed', opacity: 0.85 }, z: 1 });
+        allSeries.push({ name: `${sump.name} system`, type: 'line', smooth: 0.2, showSymbol: false, data: samples.map(s2 => [s2.flowM3h, s2.systemHeadM]), lineStyle: { color: '#C6B99D', width: 1.5, type: 'dashed', opacity: 0.85 }, z: 1 });
         for (const s2 of samples) maxHead = Math.max(maxHead, s2.systemHeadM);
       }
       if (dutyPoints.length) allSeries.push({ name: 'Duty points', type: 'scatter', data: dutyPoints, symbol: 'circle', symbolSize: 11, itemStyle: { color: '#22C55E', borderColor: '#EAF0F2', borderWidth: 2 }, z: 10 });
@@ -105,7 +105,7 @@ export function HydraulicAnalyser() {
       series: [
         { name: 'Pump curve (station)', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: '#20D6E8', width: 3 }, areaStyle: { color: '#20D6E8', opacity: 0.18 }, z: 2 },
         ...(pump ? [{ name: `${pump.name} (individual)`, type: 'line' as const, smooth: 0.2, showSymbol: false, data: individual.map(p => [p.flowM3h, p.pumpHeadM]), lineStyle: { color: '#A78BFA', width: 2 }, z: 3 }] : []),
-        { name: 'System curve', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.systemHeadM]), lineStyle: { color: '#F5A623', width: 2.5, type: 'dashed' }, z: 2 },
+        { name: 'System curve', type: 'line', smooth: 0.2, showSymbol: false, data: series.map(p => [p.flowM3h, p.systemHeadM]), lineStyle: { color: '#C6B99D', width: 2.5, type: 'dashed' }, z: 2 },
         ...(duty ? [{ name: 'Operating duty', type: 'scatter', data: [duty], symbol: 'circle', symbolSize: 14, itemStyle: { color: '#22C55E', borderColor: '#EAF0F2', borderWidth: 2, shadowBlur: 10, shadowColor: 'rgba(34,197,94,0.4)' }, label: { show: true, position: 'top', distance: 10, color: '#EAF0F2', fontSize: 10, lineHeight: 14, formatter: () => `Duty point\n${stationFlow.toFixed(1)} m³/h · ${(state?.hydraulic?.headM ?? 0).toFixed(1)} m` }, markLine: { silent: true, symbol: ['none', 'none'], lineStyle: { color: '#22C55E', type: 'dotted', width: 1.5 }, label: { show: false }, data: [{ xAxis: stationFlow }, { yAxis: state?.hydraulic?.headM ?? 0 }] }, z: 10 } as any] : []),
       ],
     };

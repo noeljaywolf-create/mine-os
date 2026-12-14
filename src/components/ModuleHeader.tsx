@@ -28,7 +28,7 @@ export function ModuleHeader({
               </Badge>
             )}
           </div>
-          <h1 className="mt-1 font-display text-[28px] font-semibold leading-tight tracking-[-0.01em] text-ink-50">{module.label}</h1>
+          <h1 className="mt-1 font-display text-[24px] font-semibold leading-tight tracking-[-0.01em] text-ink-50 md:text-[28px]">{module.label}</h1>
           <p className="mt-0.5 max-w-[760px] text-[13px] leading-relaxed text-ink-300">{module.description}</p>
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div>}
@@ -75,8 +75,8 @@ export function PanelTitle({
 }) {
   return (
     <div className={cx('flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[color:var(--hairline)] px-3 py-2', className)}>
-      <span className="text-[15px] font-semibold text-ink-100">{children}</span>
-      {right && <div className="flex max-w-full flex-wrap items-center gap-1.5">{right}</div>}
+      <span className="min-w-0 truncate text-[15px] font-semibold text-ink-100" title={typeof children === 'string' ? children : undefined}>{children}</span>
+      {right && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">{right}</div>}
     </div>
   );
 }

@@ -348,7 +348,7 @@ export function heatmapOption(args: {
       itemWidth: 10,
       itemHeight: 80,
       textStyle: { color: CHART_COLORS.label, fontSize: 9 },
-      inRange: { color: ['#222C33', '#29353D', '#20D6E8', '#22C55E', '#F5A623', '#EF4444'] },
+      inRange: { color: ['#222C33', '#29353D', '#20D6E8', '#22C55E', '#C6B99D', '#EF4444'] },
     },
     series: [
       {
@@ -429,6 +429,68 @@ export function Heatmap(props: {
   height?: number;
 }) {
   return <EChart option={heatmapOption(props)} height={props.height ?? 220} />;
+}
+
+export function pieOption(args: {
+  data: Array<{ name: string; value: number; color: string }>;
+  unit?: string;
+  donut?: boolean;
+}): EChartsOption {
+  const total = args.data.reduce((sum, d) => sum + Math.max(0, d.value), 0);
+  return {
+    animationDuration: 240,
+    tooltip: {
+      trigger: 'item',
+      ...tooltipStyle(),
+      formatter: (params: unknown) => {
+        const p = params as { name: string; value: number; percent: number };
+        return `${p.name}<br/><b>${p.value.toLocaleString()}${args.unit ?? ''}</b> · ${p.percent.toFixed(1)}%`;
+      },
+    },
+    legend: {
+      bottom: 0,
+      left: 'center',
+      type: 'scroll',
+      itemWidth: 10,
+      itemHeight: 10,
+      icon: 'circle',
+      textStyle: { color: CHART_COLORS.label, fontSize: 10 },
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: args.donut === false ? '68%' : ['48%', '70%'],
+        center: ['50%', '44%'],
+        avoidLabelOverlap: true,
+        itemStyle: { borderColor: '#101418', borderWidth: 2 },
+        label: {
+          color: CHART_COLORS.label,
+          fontSize: 10,
+          fontFamily: 'IBM Plex Mono, monospace',
+          formatter: (params: unknown) => {
+            const p = params as { percent: number };
+            return `${p.percent.toFixed(0)}%`;
+          },
+        },
+        emphasis: { label: { fontSize: 12, fontWeight: 'bold' as const } },
+        data: args.data.filter((d) => d.value > 0).map((d) => ({ name: d.name, value: Math.max(0, d.value), itemStyle: { color: d.color } })),
+      },
+    ],
+    graphic: total === 0
+      ? [{ type: 'text', left: 'center', top: 'middle', style: { text: 'No data', fill: CHART_COLORS.label, fontSize: 12 } }]
+      : undefined,
+  };
+}
+
+/** Donut/pie share chart for at-a-glance analysis panels. */
+export function PieChart(props: {
+  data: Array<{ name: string; value: number; color: string }>;
+  unit?: string;
+  donut?: boolean;
+  height?: number;
+}) {
+  const { height = 210, ...rest } = props;
+  return <EChart option={pieOption(rest)} height={height} />;
 }
 
 export { CHART_COLORS };

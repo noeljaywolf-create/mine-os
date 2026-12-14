@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Droplets, Gauge, Play, 
 import { MODULE_BY_ID } from '../app/modules';
 import { ModuleHeader, PanelTitle } from '../components/ModuleHeader';
 import { DependencyGraph } from '../components/DependencyGraph';
+import { PieChart } from '../components/charts';
 import { OperationsDesk } from '../components/OperationsDesk';
 import {
   Badge,
@@ -63,6 +64,16 @@ export function MissionControl() {
   const confidencePct = sensorStates.length ? Math.round((sensorStates.reduce((a, s) => a + (s.confidence ?? 0), 0) / sensorStates.length) * 100) : 0;
   const dataQuality = degradedSensors === 0 && lowConfidence === 0 ? 'good' : degradedSensors < Math.max(1, sensorStates.length * 0.2) ? 'mixed' : 'degraded';
 
+  const PIE_PALETTE = ['#20D6E8', '#C6B99D', '#22C55E', '#A78BFA', '#7AE7F5', '#EF4444'];
+  const pumpStatusPie = (() => {
+    const colors: Record<string, string> = { operational: '#22C55E', degraded: '#C6B99D', exposed: '#C6B99D', blocked: '#EF4444', failed: '#EF4444', standby: '#20D6E8', offline: '#84919A' };
+    const counts = new Map<string, number>();
+    for (const state of Object.values(derived.pumpStates)) counts.set(state.status, (counts.get(state.status) ?? 0) + 1);
+    return [...counts.entries()].map(([name, value]) => ({ name, value, color: colors[name] ?? '#84919A' }));
+  })();
+  const sumpVolumePie = waterRows.map((row, i) => ({ name: row.sumpName, value: run.world.sumps[row.sumpId]?.volumeM3 ?? 0, color: PIE_PALETTE[i % PIE_PALETTE.length] }));
+  const zoneOutputPie = analytics.zones.map((zone, i) => ({ name: zone.zoneName, value: zone.rateTph, color: PIE_PALETTE[(i + 2) % PIE_PALETTE.length] }));
+
   const exposureValue = analytics.zones.reduce((sum, zone) => sum + zone.lostValueUSD, 0);
   const foregoneTonnes = analytics.zones.reduce((sum, zone) => sum + zone.lostTonnes, 0);
   const netBalance = analytics.totalInflowM3h - analytics.totalOutflowM3h;
@@ -70,6 +81,8 @@ export function MissionControl() {
   const actions = useMemo(() => {
     const list: Array<{ label: string; to: string; tone: 'red' | 'amber' | 'blue' | 'green'; why: string }> = [];
     if (worst?.timeToCriticalHours != null && worst.timeToCriticalHours < 6) list.push({ label: 'Review dewatering risk & pump capacity', to: '/app/dewatering', tone: 'red', why: `${worst.sumpName} critical in ~${formatDurationHours(worst.timeToCriticalHours)} (forecast, assumption-dependent).` });
+    const standbyReady = mine.pumps.filter(p => derived.pumpStates[p.id]?.mode === 'standby' && derived.pumpStates[p.id]?.powered && (derived.pumpStates[p.id]?.availableFlowM3h ?? 0) > 0);
+    if (standbyReady.length && netBalance > 0) list.push({ label: `Start standby ${standbyReady[0].name}`, to: '/app/dewatering', tone: 'blue', why: `${standbyReady[0].name} is powered with ${(derived.pumpStates[standbyReady[0].id]?.availableFlowM3h ?? 0).toFixed(0)} m³/h conditional capability while net accumulation is positive.` });
     if (powerAvailability < 0.95) list.push({ label: 'Check power/feeders and constraints', to: '/app/energy', tone: 'amber', why: `Power availability ${(powerAvailability * 100).toFixed(0)}% affecting pumping/operations.` });
     if (activeIncidents.length > 0) list.push({ label: 'Triage active incidents', to: '/app/incidents', tone: activeIncidents.some(i => i.severity === 'critical') ? 'red' : 'amber', why: `${activeIncidents.length} active incident(s) with evidence/hypotheses.` });
     if (activeAlerts.length > 0) list.push({ label: 'Acknowledge/review alerts', to: '/app/alerts', tone: 'amber', why: `${activeAlerts.length} unacknowledged alert event(s).` });
@@ -78,7 +91,7 @@ export function MissionControl() {
     if (list.length === 0) list.push({ label: 'Review scenarios and operating envelope', to: '/app/scenarios', tone: 'green', why: 'No immediate critical triggers detected; validate assumptions and readiness.' });
     list.push({ label: 'Open calibration, backtest & evidence', to: '/app/engineering-config', tone: 'blue', why: 'Confirm provenance, expert setpoints, and model-vs-observed alignment before decisions.' });
     return list.slice(0, 5);
-  }, [worst, powerAvailability, activeIncidents, activeAlerts.length, derived.plantRatio, pilot.mode, degradedSensors]);
+  }, [worst, powerAvailability, activeIncidents, activeAlerts.length, derived.plantRatio, pilot.mode, degradedSensors, mine, derived.pumpStates, netBalance]);
 
   const provenance = pilot.mode === 'live-gateway' ? `Live gateway${pilot.gatewayUrl ? ` (${pilot.gatewayUrl})` : ''}` : pilot.mode === 'pilot-replay' ? 'Pilot replay (historical)' : 'Synthetic baseline (modelled)';
 
@@ -205,6 +218,11 @@ export function MissionControl() {
       </div>
       <div hidden={workspace !== 'controls'}><OperationsDesk /></div>
       <div hidden={workspace !== 'overview'}>
+      <div className="mt-2 grid gap-2 md:grid-cols-3">
+        <Panel><PanelTitle>Pumps by status</PanelTitle><div className="p-2"><PieChart data={pumpStatusPie} height={205} /></div></Panel>
+        <Panel><PanelTitle>Stored volume by sump</PanelTitle><div className="p-2"><PieChart data={sumpVolumePie} unit=" m³" height={205} /></div></Panel>
+        <Panel><PanelTitle>Current output by zone</PanelTitle><div className="p-2"><PieChart data={zoneOutputPie} unit=" t/h" height={205} /></div></Panel>
+      </div>
       <div className="mt-2 grid gap-2 xl:grid-cols-[1.55fr_1fr]">
         <div className="space-y-2">
           <Panel>

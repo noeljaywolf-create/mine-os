@@ -30,16 +30,15 @@ export default {
         },
         brand: {
           sand: '#C6B99D',
-          copper: '#B87945',
           cyan: '#20D6E8',
         },
         signal: {
           blue: '#20D6E8',
           cyan: '#20D6E8',
           cyanBright: '#7AE7F5',
-          teal: '#B87945',
+          teal: '#C6B99D',
           green: '#22C55E',
-          amber: '#F5A623',
+          amber: '#C6B99D',
           red: '#EF4444',
           violet: '#A78BFA',
         },

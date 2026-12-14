@@ -1,6 +1,6 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, Cable, CircleSlash, Download, Radio, Save, ShieldQuestion, Trash2, Upload } from 'lucide-react';
+import { Activity, Cable, CircleSlash, Download, Radio, Save, ShieldQuestion, Trash2, Upload, X } from 'lucide-react';
 import { MODULE_BY_ID } from '../app/modules';
 import { ModuleHeader, PanelTitle } from '../components/ModuleHeader';
 import { COPYRIGHT_NOTICE, downloadCsv, downloadJson, openPrintReport } from '../utils/export';
@@ -61,6 +61,7 @@ export function Telemetry() {
   const [showContract, setShowContract] = useState(false);
   const [configFile, setConfigFile] = useState<File | null>(null);
   const [telemetryFile, setTelemetryFile] = useState<File | null>(null);
+  const [loadResult, setLoadResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const cfgRef = useRef<HTMLInputElement>(null);
   const telRef = useRef<HTMLInputElement>(null);
@@ -203,8 +204,13 @@ export function Telemetry() {
   const onLoad = async () => {
     if (!configFile || !telemetryFile) return;
     setBusy(true);
-    try { await loadPilotBundle({ config: configFile, telemetry: telemetryFile }); }
-    finally { setBusy(false); }
+    setLoadResult(null);
+    try {
+      const r = await loadPilotBundle({ config: configFile, telemetry: telemetryFile });
+      setLoadResult(r.ok
+        ? { ok: true, text: `${r.message} Switch to DeepWater/Analytics to view the replayed data, or check the sensor table below.` }
+        : { ok: false, text: `Load failed: ${r.message} Check that the config is site.config.json (schemaVersion 1) and the CSV has timestamp,sensor_id,value columns matching the config sourceTags.` });
+    } finally { setBusy(false); }
   };
 
   return (
@@ -302,19 +308,46 @@ export function Telemetry() {
 
         <div className="space-y-2">
           <Panel>
-            <PanelTitle right={<Upload size={11} className="text-ink-500" />}>Data sources (pluggable, core unchanged)</PanelTitle>
+            <PanelTitle right={<Upload size={11} className="text-ink-500" />}>Integrations — upload &amp; gateway</PanelTitle>
             <div className="space-y-3 px-3 py-2 text-2xs text-ink-400">
-              <div>
-                <div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">File / CSV replay</div>
-                <div className="space-y-1">
-                  <label className="block font-mono text-[9px] text-ink-500">site.config.json</label>
-                  <input ref={cfgRef} type="file" accept=".json,application/json" onChange={e => setConfigFile(e.target.files?.[0] ?? null)} className="block w-full text-[11px]" />
-                  <label className="block font-mono text-[9px] text-ink-500">telemetry.csv</label>
-                  <input ref={telRef} type="file" accept=".csv,text/csv" onChange={e => setTelemetryFile(e.target.files?.[0] ?? null)} className="block w-full text-[11px]" />
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  for (const f of Array.from(e.dataTransfer.files)) {
+                    if (f.name.toLowerCase().endsWith('.json')) setConfigFile(f);
+                    else if (f.name.toLowerCase().endsWith('.csv')) setTelemetryFile(f);
+                  }
+                  setLoadResult(null);
+                }}
+                className="rounded-[2px] border border-dashed border-ink-500 bg-ink-900 px-3 py-3"
+              >
+                <div className="mb-1 flex items-center gap-1.5 text-[12px] font-semibold text-ink-100"><Upload size={13} className="text-signal-cyanBright" /> Upload configuration + telemetry</div>
+                <p className="mb-2 leading-relaxed">Drag &amp; drop <span className="font-mono text-ink-200">site.config.json</span> and <span className="font-mono text-ink-200">telemetry.csv</span> here, or pick each file below. Both files are required and validated before loading.</p>
+                <div className="space-y-2">
+                  <div>
+                    <label htmlFor="mineos-config-file" className="mb-1 block font-mono text-[9px] uppercase tracking-[0.1em] text-ink-400">site.config.json</label>
+                    <input id="mineos-config-file" ref={cfgRef} type="file" accept=".json,application/json" onChange={e => { setConfigFile(e.target.files?.[0] ?? null); setLoadResult(null); }} className="block w-full text-[11px] text-ink-200" />
+                    {configFile && <div className="mt-1 flex items-center gap-1.5 text-ink-200"><span className="min-w-0 flex-1 truncate">{configFile.name} · {(configFile.size / 1024).toFixed(1)} KB</span><button type="button" aria-label="Clear site.config.json" className="shrink-0 text-ink-400 hover:text-ink-50" onClick={() => { setConfigFile(null); if (cfgRef.current) cfgRef.current.value = ''; }}><X size={12} /></button></div>}
+                  </div>
+                  <div>
+                    <label htmlFor="mineos-telemetry-file" className="mb-1 block font-mono text-[9px] uppercase tracking-[0.1em] text-ink-400">telemetry.csv</label>
+                    <input id="mineos-telemetry-file" ref={telRef} type="file" accept=".csv,text/csv" onChange={e => { setTelemetryFile(e.target.files?.[0] ?? null); setLoadResult(null); }} className="block w-full text-[11px] text-ink-200" />
+                    {telemetryFile && <div className="mt-1 flex items-center gap-1.5 text-ink-200"><span className="min-w-0 flex-1 truncate">{telemetryFile.name} · {(telemetryFile.size / 1024).toFixed(1)} KB</span><button type="button" aria-label="Clear telemetry.csv" className="shrink-0 text-ink-400 hover:text-ink-50" onClick={() => { setTelemetryFile(null); if (telRef.current) telRef.current.value = ''; }}><X size={12} /></button></div>}
+                  </div>
                 </div>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <Button size="sm" variant="primary" disabled={!configFile || !telemetryFile || busy} onClick={onLoad}>{busy ? 'Loading…' : 'Load pilot bundle'}</Button>
+                  {(!configFile || !telemetryFile) && <span>Select both files to enable loading.</span>}
                 </div>
+                {loadResult && (
+                  <div role="status" className={cx('mt-2 rounded-[2px] border px-2.5 py-2 text-[11px] leading-relaxed', loadResult.ok ? 'border-signal-green bg-ink-800 text-ink-100' : 'border-signal-red bg-ink-800 text-ink-100')}>
+                    {loadResult.text}
+                  </div>
+                )}
+                {pilot.mode === 'pilot-replay' && pilot.dataset && (
+                  <div className="mt-2 leading-relaxed text-ink-300">Loaded: {pilot.dataset.config.site.name} · {pilot.dataset.samples.length} samples · {pilot.dataset.config.sensors.length} mapped sensors · pilot replay (read-only)</div>
+                )}
               </div>
               <div className="border-t border-[color:var(--hairline)] pt-2">
                 <div className="mb-1 flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Quick Connect — Live gateway / API <Badge tone="blue">core unchanged</Badge></div>
@@ -363,7 +396,7 @@ export function Telemetry() {
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {(pilot.mode === 'pilot-replay' || pilot.mode === 'live-gateway' || pilot.dataset || pilot.mode === 'empty' || !demoDataEnabled) && (
-                    <Button size="sm" variant="outline" onClick={() => { unloadPilot(); setConfigFile(null); setTelemetryFile(null); setGatewayUrl(''); setProbeResult(null); if(cfgRef.current) cfgRef.current.value=''; if(telRef.current) telRef.current.value=''; }}>
+                    <Button size="sm" variant="outline" onClick={() => { unloadPilot(); setConfigFile(null); setTelemetryFile(null); setLoadResult(null); setGatewayUrl(''); setProbeResult(null); if(cfgRef.current) cfgRef.current.value=''; if(telRef.current) telRef.current.value=''; }}>
                       {demoDataEnabled ? 'Reset to synthetic demo' : 'Clear to empty state'}
                     </Button>
                   )}

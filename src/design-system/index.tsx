@@ -28,9 +28,9 @@ const TONE_SOFT: Record<Tone, string> = {
   neutral: 'border-ink-500 bg-ink-750 text-ink-100',
   blue: 'border-signal-blue bg-[#0E2A30] text-[#7AE7F5]',
   cyan: 'border-signal-cyan bg-[#0E2A30] text-[#7AE7F5]',
-  teal: 'border-signal-teal bg-[#2E1E12] text-[#D9A679]',
+  teal: 'border-signal-teal bg-[#2A2519] text-[#D8CBB2]',
   green: 'border-signal-green bg-[#0F2B1A] text-[#7BE3A8]',
-  amber: 'border-signal-amber bg-[#2B1E08] text-[#F8C56B]',
+  amber: 'border-signal-amber bg-[#2A2519] text-[#D8CBB2]',
   red: 'border-signal-red bg-[#33161A] text-[#FF9D9D]',
   violet: 'border-signal-violet bg-[#241B3D] text-[#C4B5FD]',
 };
@@ -50,9 +50,9 @@ const TONE_TEXT: Record<Tone, string> = {
   neutral: 'text-ink-200',
   blue: 'text-[#7AE7F5]',
   cyan: 'text-signal-cyanBright',
-  teal: 'text-[#D9A679]',
+  teal: 'text-[#D8CBB2]',
   green: 'text-[#22C55E]',
-  amber: 'text-[#F5A623]',
+  amber: 'text-[#C6B99D]',
   red: 'text-[#EF4444]',
   violet: 'text-[#A78BFA]',
 };
@@ -315,7 +315,7 @@ export function Metric({
     <div className={cx('min-w-0', className)}>
       <div className="label-micro truncate">{label}</div>
       <div className="mt-1 flex items-baseline gap-1.5">
-        <span className={cx('font-display text-[32px] font-bold leading-none tracking-tight', mono && 'num', TONE_TEXT[tone])}>{value}</span>
+        <span className={cx('font-display text-[26px] font-bold leading-none tracking-tight', mono && 'num', TONE_TEXT[tone])}>{value}</span>
         {unit && <span className="font-mono text-2xs text-ink-400">{unit}</span>}
         {delta}
       </div>
@@ -722,7 +722,7 @@ export function Sparkline({
     tone === 'red'
       ? '#EF4444'
       : tone === 'amber'
-        ? '#F5A623'
+        ? '#C6B99D'
         : tone === 'green'
           ? '#22C55E'
           : tone === 'blue'
