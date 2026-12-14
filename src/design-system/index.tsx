@@ -726,7 +726,7 @@ export function Sparkline({
         : tone === 'green'
           ? '#22C55E'
           : tone === 'blue'
-            ? '#2F6FEB'
+            ? '#20D6E8'
             : '#20D6E8';
   const markerY =
     marker === undefined ? null : height - ((marker - min) / span) * (height - 2) - 1;

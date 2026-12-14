@@ -26,6 +26,7 @@ import {
 } from '../design-system';
 import { Sparkline } from '../design-system';
 import { EvidenceList } from './EvidenceList';
+import { AssetGraph } from './AssetGraph';
 import {
   formatDurationHours,
   formatFlow,
@@ -185,6 +186,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
             <KeyValue label="Rated head / lift" value={`${pump.ratedHeadM} m / ${pump.liftHeadM} m`} />
             <KeyValue label="Modelled health" value={`${(pump.health * 100).toFixed(0)}%`} tone={pump.health < 0.8 ? 'amber' : 'green'} />
             <KeyValue label="Efficiency" value={`${(pump.efficiency * 100).toFixed(0)}%`} />
+            <div className="mt-3"><AssetGraph assetId={pump.id} /></div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <div>
                 <div className="label-micro mb-1">Duty mode</div>
@@ -280,6 +282,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
               value={sumpState.secondsToCritical === null ? 'Not projected' : formatDurationHours(sumpState.secondsToCritical / 3600)}
               tone="amber"
             />
+            <div className="mt-3"><AssetGraph assetId={sump.id} /></div>
             {capabilities.can('scenario.edit-assumptions') && (
               <div className="mt-3">
                 <Range
