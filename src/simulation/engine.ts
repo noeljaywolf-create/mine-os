@@ -111,7 +111,7 @@ export function deriveState(
   const { mine } = ctx;
   const overrides = effectiveOverrides(scenario, ctx.assumptions);
 
-  const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec);
+  const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec, world.batteryChargeKwh, ctx.assumptions.timeStepSeconds);
   const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions);
   for (const pump of mine.pumps) {
     pumpStates[pump.id].energyKwh = world.pumps[pump.id]?.energyKwh ?? 0;
@@ -213,12 +213,16 @@ export function createWorld(ctx: EngineContext, scenario: Scenario, epochMs: num
   const { mine } = ctx;
   const overrides = effectiveOverrides(scenario, ctx.assumptions);
 
+  const batteryConfig = mine.electricalSupply?.battery;
+  const initialBatteryChargeKwh = batteryConfig
+    ? Math.max(0, Math.min(batteryConfig.energyCapacityKwh, batteryConfig.initialChargeKwh ?? batteryConfig.energyCapacityKwh))
+    : undefined;
   const sumps: Record<string, SumpRuntimeState> = {};
   for (const sump of mine.sumps) {
     const geometry = effectiveSump(sump, overrides);
     const initialVolume =
       overrides.sumpOverrides[sump.id]?.volumeM3 ?? geometry.capacityM3 * sump.initialFillRatio;
-    const outflow = sumpOutflowM3h(mine, computePumpStates(mine, overrides, computeFeederStates(mine, overrides), undefined, ctx.assumptions), sump.id);
+    const outflow = sumpOutflowM3h(mine, computePumpStates(mine, overrides, computeFeederStates(mine, overrides, 0, initialBatteryChargeKwh, ctx.assumptions.timeStepSeconds), undefined, ctx.assumptions), sump.id);
     const inflow = computeSumpInflowM3h(
       sump,
       overrides,
@@ -250,6 +254,7 @@ export function createWorld(ctx: EngineContext, scenario: Scenario, epochMs: num
     sensors: {},
     history: [],
     step: 0,
+    batteryChargeKwh: initialBatteryChargeKwh,
   };
 
   const derived = deriveState(ctx, scenario, world);
@@ -291,7 +296,7 @@ export function stepWorld(
   const stepIndex = world.step + 1;
 
   if (!Number.isFinite(dtSec) || dtSec <= 0 || dtSec > 300) throw new Error('Engine timestep must be in (0,300] seconds.');
-  const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec);
+  const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec, world.batteryChargeKwh, dtSec);
   const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions);
 
   // ------------------------------------------------------------ water balance
@@ -450,6 +455,20 @@ export function stepWorld(
         value: readSensorValue(mine, { ...intermediate, pumps: pumpStates, feeders: feederStates }, s) }].slice(-120)])),
     history: [...world.history, ...events].slice(-500),
   };
+
+  // Battery SOC integration: discharge is the energy actually allocated from
+  // the battery pool this step; charging uses surplus utility capacity only.
+  if (mine.electricalSupply?.battery) {
+    const battery = mine.electricalSupply.battery;
+    const charge = world.batteryChargeKwh ?? battery.energyCapacityKwh;
+    const dischargedKwh = Object.values(feederStates).reduce((sum, f) => sum + (f.batteryAllocatedKw ?? 0), 0) * dtSec / 3600;
+    const utilityOn = overrides.engineering?.utilityAvailable !== false
+      || (overrides.engineering?.restoreAtSec != null && world.clock.elapsedSec >= overrides.engineering.restoreAtSec);
+    const totalAllocatedKw = Object.values(feederStates).reduce((sum, f) => sum + (f.allocatedKw ?? 0), 0);
+    const surplusKw = utilityOn ? Math.max(0, (mine.electricalSupply.utilityCapacityKw ?? 0) - totalAllocatedKw) : 0;
+    const chargedKwh = Math.min(battery.capacityKw, surplusKw) * dtSec / 3600;
+    nextWorld.batteryChargeKwh = Math.max(0, Math.min(battery.energyCapacityKwh, charge - dischargedKwh + chargedKwh));
+  }
 
   // Left-endpoint production integration: no whole-step loss before a constraint takes effect.
   const plannedTph = productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions) ? mine.plant.designRateTph : 0;

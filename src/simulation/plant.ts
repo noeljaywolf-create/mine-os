@@ -110,6 +110,8 @@ export function computeFeederStates(
   mine: MineDefinition,
   overrides: ScenarioOverride,
   elapsedSec = 0,
+  batteryChargeKwh?: number,
+  stepSec = 60,
 ): Record<FeederId, FeederRuntimeState> {
   const result: Record<FeederId, FeederRuntimeState> = {};
   const e = overrides.engineering ?? {};
@@ -119,6 +121,14 @@ export function computeFeederStates(
   let backupRemaining = generatorKw;
   let sourceRemaining = utility ? (mine.electricalSupply?.utilityCapacityKw ?? 0) :
     e.backupConnected && e.generatorAvailable !== false && e.switchingApproved ? generatorKw : 0;
+  // Battery/inverter pool: discharges only on utility loss, after the
+  // generator pool, limited by both inverter rating and stored energy
+  // available over this step. stepWorld integrates the SOC from the
+  // per-feeder batteryAllocatedKw reported below.
+  const battery = mine.electricalSupply?.battery;
+  let batteryRemainingKw = !utility && battery && e.batteryConnected !== false
+    ? Math.min(battery.capacityKw, Math.max(0, batteryChargeKwh ?? 0) * 3600 / Math.max(1, stepSec))
+    : 0;
   for (const feeder of mine.feeders) {
     const override = overrides.feederOverrides[feeder.id];
     const requestedStatus = override?.status ?? feeder.status;
@@ -126,7 +136,8 @@ export function computeFeederStates(
     const status = (restored && (requestedStatus === 'failed' || requestedStatus === 'degraded')) || (bypass && requestedStatus === 'failed') ? 'energised' : requestedStatus;
     const pathCapacity = (status === 'energised' ? 1 : status === 'degraded' ? feederDegradedRatio(mine, feeder) : 0) * feeder.capacityKva * feederPowerFactor(mine, feeder);
     const independentBackup = !restored && bypass && requestedStatus === 'failed';
-    const availableKw = Math.min(pathCapacity, sourceRemaining, independentBackup ? backupRemaining : Infinity);
+    const sourceBeforeKw = sourceRemaining;
+    const availableKw = Math.min(pathCapacity, sourceBeforeKw + batteryRemainingKw, independentBackup ? backupRemaining : Infinity);
     let remaining = availableKw;
     const pumpBudgetKw: Record<string, number> = {};
     const active = mine.pumps.filter(p => p.feederId === feeder.id && (p.installed !== false || e.additionalStandby) && (overrides.pumpOverrides[p.id]?.mode ?? p.mode) === 'running')
@@ -142,12 +153,15 @@ export function computeFeederStates(
     remaining -= servicesAllocated;
     const connectedLoadKw = active.reduce((s, p) => s + p.powerRequiredKw, 0) + servicesDemand;
     const allocatedKw = availableKw - remaining;
-    sourceRemaining -= allocatedKw;
+    const fromSourceKw = Math.min(sourceBeforeKw, allocatedKw);
+    const fromBatteryKw = allocatedKw - fromSourceKw;
+    sourceRemaining -= fromSourceKw;
+    batteryRemainingKw -= fromBatteryKw;
     if (independentBackup) backupRemaining -= allocatedKw;
     const supplyRatio = connectedLoadKw > 0 ? allocatedKw / connectedLoadKw : availableKw > 0 ? 1 : 0;
     result[feeder.id] = {
       servicesAllocatedKw: servicesAllocated,
-      pumpBudgetKw, allocatedKw, availableKw,
+      pumpBudgetKw, allocatedKw, availableKw, batteryAllocatedKw: fromBatteryKw,
       status,
       connectedLoadKw,
       capacityKva: feeder.capacityKva,

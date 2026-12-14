@@ -250,6 +250,37 @@ export function Energy() {
               <Button size="xs" variant="outline" onClick={() => applyDevice({ generatorAvailable: eng.generatorAvailable === false })}>{eng.generatorAvailable === false ? 'Return generator (simulated)' : 'Make generator unavailable (simulated)'}</Button>
             </div>
           </div>
+          {supply?.battery && (
+            <div className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-3 py-2.5 md:col-span-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[13px] font-semibold text-ink-100">{supply.battery.name ?? 'Battery inverter'}</span>
+                {(() => {
+                  const charge = world.batteryChargeKwh ?? supply.battery.energyCapacityKwh;
+                  const pct = supply.battery.energyCapacityKwh > 0 ? Math.min(100, (charge / supply.battery.energyCapacityKwh) * 100) : 0;
+                  const discharging = Object.values(world.feeders).reduce((s, f) => s + (f.batteryAllocatedKw ?? 0), 0) > 0;
+                  const status = eng.batteryConnected === false ? 'disconnected' : discharging ? 'discharging' : eng.utilityAvailable === false ? 'standby (utility lost)' : charge >= supply.battery.energyCapacityKwh ? 'full' : 'charging / standby';
+                  return (
+                    <>
+                      <Badge tone={eng.batteryConnected === false ? 'neutral' : discharging ? 'cyan' : 'green'}>{status}</Badge>
+                      <span className="ml-auto font-mono text-[10px] text-ink-400">{charge.toFixed(0)} / {supply.battery.energyCapacityKwh} kWh · SOC {pct.toFixed(0)}% · {supply.battery.capacityKw} kW inverter</span>
+                    </>
+                  );
+                })()}
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-ink-750" role="img" aria-label="Battery state of charge">
+                <div className="h-full bg-signal-cyan" style={{ width: `${Math.min(100, ((world.batteryChargeKwh ?? supply.battery.energyCapacityKwh) / Math.max(1, supply.battery.energyCapacityKwh)) * 100).toFixed(1)}%` }} />
+              </div>
+              <p className="mt-1.5 text-[10px] leading-relaxed text-ink-500">
+                Modelled SOC: discharges on utility loss after the generator pool, charges from surplus utility capacity.
+                Battery alone at current demand:{' '}
+                {totalDemandKw > 0 ? `${((world.batteryChargeKwh ?? supply.battery.energyCapacityKwh) / Math.min(supply.battery.capacityKw, totalDemandKw)).toFixed(1)} h` : 'no load'}
+                {' '}— replace with BMS telemetry/limits for real operation.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Button size="xs" variant="outline" onClick={() => applyDevice({ batteryConnected: eng.batteryConnected === false })}>{eng.batteryConnected === false ? 'Connect battery (simulated)' : 'Disconnect battery (simulated)'}</Button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="border-t border-[color:var(--hairline)] px-3 py-2">
           <p className="text-[11px] leading-relaxed text-ink-400">
@@ -280,7 +311,7 @@ export function Energy() {
               { device: supply?.utilityName ?? 'Utility incomer', instances: supply?.utilityCapacityKw ? 1 : 0, points: 'Trip / restore (panel above)', coverage: 'Simulated' as const, value: 'Blackout drills and backup coordination without guesswork', needs: 'Breaker control point + interlock proving' },
               { device: supply?.generatorName ?? 'Backup generator', instances: generatorKw > 0 ? 1 : 0, points: 'Available, connect/disconnect, switching approval', coverage: 'Simulated' as const, value: 'Keeps dewatering alive on utility loss; endurance planner above', needs: 'Genset controller interface, auto-start/transfer logic proving' },
               { device: 'VSD drives (pump speed)', instances: mine.pumps.length, points: 'Speed setpoint per pump (Hydraulic Lab)', coverage: 'Simulated' as const, value: 'Cuts kWh/m³ and softens duty-point shocks', needs: 'Drive comms + speed feedback per pump' },
-              { device: 'Battery / UPS / standalone inverters', instances: 0, points: '—', coverage: 'Not modelled' as const, value: 'Ride-through for controls/comms during transfer — no claim made today', needs: 'Nameplate kW/kWh + SOC telemetry in site config, then an SOC engine model' },
+              { device: supply?.battery?.name ?? 'Battery / UPS / standalone inverters', instances: supply?.battery ? 1 : 0, points: supply?.battery ? 'Connect/disconnect; auto-discharge on utility loss after generator; charge from surplus' : '—', coverage: supply?.battery ? 'Simulated' as const : 'Not modelled' as const, value: 'Ride-through for controls/comms during transfer; extends backup endurance', needs: 'BMS SOC telemetry + charge/discharge limits from gateway before real dispatch' },
               { device: 'Feeders / breakers', instances: mine.feeders.length, points: 'Trip / restore / degraded / isolated / maintenance (register below)', coverage: 'Simulated' as const, value: 'Fault isolation and deliberate load shedding', needs: 'Breaker points, protection interlocks, arc-flash study reference' },
               { device: 'Dewatering pumps', instances: mine.pumps.filter((p) => p.installed !== false).length, points: 'Start / stop / standby / maintenance; shed planner above', coverage: 'Simulated' as const, value: 'Core flood-prevention control', needs: 'MCC/PLC starters, run feedback, dry-run interlocks' },
               { device: 'Discharge valves (per sump main)', instances: mine.sumps.filter((s) => s.dischargePipe).length, points: 'Valve openness + pipe assumptions (Hydraulic Lab)', coverage: 'Simulated' as const, value: 'Throttle stations and balance duty points', needs: 'Actuator position feedback, travel limits, fail-safe state' },

@@ -12,7 +12,11 @@ import { HydraulicAnalyser } from '../components/HydraulicAnalyser';
 import { EngineeringSchematic } from '../components/EngineeringSchematic';
 import type { EngineContext } from '../simulation/engine';
 import { dutyPump, primarySump, standbyPump } from '../domain/siteRoles';
-import { backupEndurance } from '../simulation/plant';
+import { backupEndurance, computeFeederStates } from '../simulation/plant';
+import { createWorld, stepWorld } from '../simulation/engine';
+import { DependencyGraph } from '../simulation/graph';
+import { DEFAULT_ASSUMPTIONS } from '../simulation/assumptions';
+import { createBaseline } from '../data/scenarios';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -137,6 +141,31 @@ describe('backup endurance is computed only from configured fuel values', () => 
     const bigShed = backupEndurance({ demandKw: 200, generatorKw: 250, ...fuel });
     expect(bigShed.enduranceHours!).toBeGreaterThan(full.enduranceHours!);
     expect(bigShed.enduranceHours).toBeCloseTo(900 / (200 * 0.27), 6);
+  });
+});
+
+describe('battery SOC modelling', () => {
+  const ctx = { mine: MINE, graph: new DependencyGraph(MINE.dependencies, MINE.assets.map((a) => a.id)), assumptions: DEFAULT_ASSUMPTIONS };
+
+  it('discharges the battery on utility loss after the generator pool and integrates SOC', () => {
+    const scenario = {
+      ...createBaseline(0), id: 'battery-test', isBaseline: false,
+      overrides: { ...emptyOverrides(), engineering: { utilityAvailable: false, backupConnected: true, switchingApproved: true, generatorAvailable: true } },
+    };
+    const world = createWorld(ctx, scenario, 0);
+    expect(world.batteryChargeKwh).toBe(480);
+    const feeders = computeFeederStates(MINE, scenario.overrides, 0, world.batteryChargeKwh, 60);
+    const batteryKw = Object.values(feeders).reduce((sum, f) => sum + (f.batteryAllocatedKw ?? 0), 0);
+    expect(batteryKw).toBeGreaterThan(0);
+    const next = stepWorld(ctx, scenario, world, 60).world;
+    expect(next.batteryChargeKwh!).toBeLessThan(480);
+  });
+
+  it('does not discharge the battery while utility is available', () => {
+    const baseline = createBaseline(0);
+    const world = createWorld(ctx, baseline, 0);
+    const feeders = computeFeederStates(MINE, baseline.overrides, 0, world.batteryChargeKwh, 60);
+    expect(Object.values(feeders).reduce((sum, f) => sum + (f.batteryAllocatedKw ?? 0), 0)).toBe(0);
   });
 });
 

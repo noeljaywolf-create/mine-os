@@ -29,6 +29,7 @@ export interface EngineeringOverrides {
   generatorAvailable?: boolean;
   backupConnected?: boolean;
   backupCapacityKw?: number;
+  batteryConnected?: boolean;
   switchingApproved?: boolean;
   restoreAtSec?: number | null;
   productionLoadScale?: number;

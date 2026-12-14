@@ -36,7 +36,7 @@ export function investigate(ctx: EngineContext, input: Scenario, world: WorldSta
   } } } };
   const run = (patch: Partial<ScenarioOverride>) => {
     const s = patchedScenario(scenario, patch);
-    return computePumpStates(ctx.mine, s.overrides, computeFeederStates(ctx.mine, s.overrides, world.clock.elapsedSec), world.sumps)[pumpId];
+    return computePumpStates(ctx.mine, s.overrides, computeFeederStates(ctx.mine, s.overrides, world.clock.elapsedSec, world.batteryChargeKwh, world.clock.stepSec), world.sumps)[pumpId];
   };
   const repairs = {
     resistance: resistancePatch,

@@ -717,6 +717,8 @@ export interface FeederRuntimeState {
   pumpBudgetKw?: Record<string, number>;
   allocatedKw?: number;
   availableKw?: number;
+  /** Portion of this feeder's allocation supplied by the battery/inverter this step. */
+  batteryAllocatedKw?: number;
   status: FeederStatus;
   connectedLoadKw: number;
   capacityKva: number;
@@ -805,6 +807,8 @@ export interface WorldState {
   history: EngineEvent[];
   /** Simulation step counter. */
   step: number;
+  /** Battery charge (kWh) when the mine configures a battery source; integrated each step. */
+  batteryChargeKwh?: number;
 }
 
 export interface Scenario {

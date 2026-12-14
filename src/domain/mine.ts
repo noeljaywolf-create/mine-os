@@ -46,6 +46,16 @@ export interface ElectricalSupply {
   fuelCapacityLitres?: number;
   /** Generator fuel consumption (litres per kWh generated). Site configuration. */
   fuelConsumptionLitresPerKwh?: number;
+  /** Standalone battery/inverter source. Site configuration; SOC is modelled in the engine when present. */
+  battery?: {
+    name?: string;
+    /** Inverter discharge rating (kW). */
+    capacityKw: number;
+    /** Usable energy capacity (kWh). */
+    energyCapacityKwh: number;
+    /** Charge at scenario start (kWh). Defaults to full when omitted. */
+    initialChargeKwh?: number;
+  };
 }
 
 /**

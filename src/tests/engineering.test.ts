@@ -101,7 +101,7 @@ describe('canonical cross-system simulation', () => {
   });
   it('enforces feeder capacity and excludes maintenance motors', () => {
     const s = scenario(); s.overrides.engineering = { utilityAvailable: false, backupConnected: true,
-      generatorAvailable: true, switchingApproved: true, backupCapacityKw: 100 };
+      generatorAvailable: true, switchingApproved: true, backupCapacityKw: 100, batteryConnected: false };
     s.overrides.pumpOverrides['pmp-101'] = { mode: 'maintenance' };
     const w = createWorld(ctx, s, 0);
     expect(w.pumps['pmp-101'].flowM3h).toBe(0);

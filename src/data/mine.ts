@@ -1049,6 +1049,13 @@ export const MINE: MineDefinition = {
     // Synthetic demo fuel assumptions — replace with measured genset data per site.
     fuelCapacityLitres: 900,
     fuelConsumptionLitresPerKwh: 0.27,
+    // Synthetic demo battery/inverter — replace with BMS nameplate data per site.
+    battery: {
+      name: 'Battery inverter B-1',
+      capacityKw: 150,
+      energyCapacityKwh: 600,
+      initialChargeKwh: 480,
+    },
   },
   id: 'mine-kestrel-ridge',
   name: 'Kestrel Ridge Underground',
