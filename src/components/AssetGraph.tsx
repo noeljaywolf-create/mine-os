@@ -33,7 +33,7 @@ function curveFor(pump: Pump, overrides: ScenarioOverride): CurvePump {
  * curve with the duty point; sumps get their stage–storage curve with the
  * current operating point and threshold lines.
  */
-export function AssetGraph({ assetId }: { assetId: string }) {
+export function AssetGraph({ assetId, large = false }: { assetId: string; large?: boolean }) {
   const mine = useMineStore((s) => s.mine);
   const scenario = useActiveScenario();
   const world = useDisplayWorld();
@@ -121,11 +121,11 @@ export function AssetGraph({ assetId }: { assetId: string }) {
     return (
       <div>
         <div className="label-micro mb-1.5">Pump curve — {pump.name}</div>
-        {pumpOption ? <EChart option={pumpOption} height={220} /> : <NoDataState title="No configured discharge pipe" detail="This pump station has no configured discharge pipe in the mine definition, so no system curve can be drawn. Configure the sump discharge pipe in site configuration." />}
+        {pumpOption ? <EChart option={pumpOption} height={large ? 360 : 220} /> : <NoDataState title="No configured discharge pipe" detail="This pump station has no configured discharge pipe in the mine definition, so no system curve can be drawn. Configure the sump discharge pipe in site configuration." />}
         {perfOption && (
           <div className="mt-3">
             <div className="label-micro mb-1.5">Performance vs rated — current step</div>
-            <EChart option={perfOption} height={150} />
+            <EChart option={perfOption} height={large ? 190 : 150} />
             <p className="mt-1 text-[10px] leading-relaxed text-ink-500">Modelled snapshot ratios. Efficiency shows “—” unless the hydraulic duty solved this step.</p>
           </div>
         )}
@@ -136,7 +136,7 @@ export function AssetGraph({ assetId }: { assetId: string }) {
     return (
       <div>
         <div className="label-micro mb-1.5">Stage–storage — {sump.name}</div>
-        {sumpOption ? <EChart option={sumpOption} height={220} /> : <NoDataState title="No sump state" detail="This sump has no displayed state in the current world." />}
+        {sumpOption ? <EChart option={sumpOption} height={large ? 360 : 220} /> : <NoDataState title="No sump state" detail="This sump has no displayed state in the current world." />}
       </div>
     );
   }

@@ -197,7 +197,7 @@ export function DigitalTwin() {
         <PanelTitle right={selection ? <button onClick={() => clearSelection()} className="text-[10px] text-ink-400 hover:text-ink-100">clear selection</button> : undefined}>Selected pump / sump graph</PanelTitle>
         <div className="p-3">
           {selection && (mine.pumps.some((p) => p.id === selection) || mine.sumps.some((s) => s.id === selection)) ? (
-            <AssetGraph assetId={selection} />
+            <AssetGraph assetId={selection} large />
           ) : (
             <p className="py-6 text-center text-[12px] leading-relaxed text-ink-300">
               Tap a pump or sump card in the schematic above — its own graph appears here in the main area

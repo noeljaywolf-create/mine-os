@@ -20,6 +20,7 @@ import { useMineStore, SIM_SECONDS_PER_REAL_SECOND } from '../store/mineStore';
 import { useActiveScenario, useCapabilities, useIncidents, useSimClock } from '../store/hooks';
 import { Button, IconButton, Select, cx } from '../design-system';
 import { AssetInspector } from '../components/AssetInspector';
+import { AssetGraph } from '../components/AssetGraph';
 import { AnalysisLoading, AnalysisStatus } from '../components/AnalysisFeedback';
 import { EngineeringErrorBoundary } from '../components/EngineeringErrorBoundary';
 import { analysisScope, cancelOtherAnalysisScopes } from '../store/analysisJobs';
@@ -57,6 +58,11 @@ export function AppShell() {
 
 
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [graphDismissedFor, setGraphDismissedFor] = useState<string | null>(null);
+  const mine = useMineStore((s) => s.mine);
+  const selectedGraphAsset = selection.assetId && selection.assetId !== graphDismissedFor && !location.pathname.startsWith('/app/digital-twin')
+    ? (mine.pumps.find((p) => p.id === selection.assetId) ?? mine.sumps.find((s) => s.id === selection.assetId))
+    : undefined;
   const [navOpen, setNavOpen] = useState(false);
   const [scenarioOpen, setScenarioOpen] = useState(false);
   const [auth, setAuth] = useState<AuthSession | null>(() => loadAuth());
@@ -347,6 +353,16 @@ export function AppShell() {
         <main className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[1560px] px-3 py-3 md:px-4 md:py-4">
             <AnalysisStatus />
+            {selectedGraphAsset && (
+              <section aria-label="Selected asset graph" className="mb-3 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900">
+                <div className="flex items-center gap-2 border-b border-[color:var(--hairline)] px-3 py-2">
+                  <span className="label-micro shrink-0">{'sumpId' in selectedGraphAsset ? 'Pump graph' : 'Sump graph'}</span>
+                  <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink-100">{selectedGraphAsset.name}</span>
+                  <button type="button" aria-label="Close graph panel" className="shrink-0 text-ink-400 hover:text-ink-50" onClick={() => setGraphDismissedFor(selectedGraphAsset.id)}><X size={15} /></button>
+                </div>
+                <div className="p-3"><AssetGraph assetId={selectedGraphAsset.id} large /></div>
+              </section>
+            )}
             <EngineeringErrorBoundary key={location.pathname + location.search}>
               <Suspense fallback={<AnalysisLoading />}><Outlet /></Suspense>
             </EngineeringErrorBoundary>
