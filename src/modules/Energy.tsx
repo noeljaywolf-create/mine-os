@@ -262,6 +262,50 @@ export function Energy() {
         </div>
       </Panel>
 
+      <Panel className="mt-2">
+        <PanelTitle right={<span className="font-mono text-[9px] text-ink-500">audit · derived from loaded mine</span>}>Control coverage inventory — what must be controlled, and what is</PanelTitle>
+        <TableShell>
+          <thead>
+            <tr>
+              <Th>Device class</Th>
+              <Th align="right">Instances</Th>
+              <Th>Control points today (simulated)</Th>
+              <Th>Coverage</Th>
+              <Th>Operator value</Th>
+              <Th>Real control still needs</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              { device: supply?.utilityName ?? 'Utility incomer', instances: supply?.utilityCapacityKw ? 1 : 0, points: 'Trip / restore (panel above)', coverage: 'Simulated' as const, value: 'Blackout drills and backup coordination without guesswork', needs: 'Breaker control point + interlock proving' },
+              { device: supply?.generatorName ?? 'Backup generator', instances: generatorKw > 0 ? 1 : 0, points: 'Available, connect/disconnect, switching approval', coverage: 'Simulated' as const, value: 'Keeps dewatering alive on utility loss; endurance planner above', needs: 'Genset controller interface, auto-start/transfer logic proving' },
+              { device: 'VSD drives (pump speed)', instances: mine.pumps.length, points: 'Speed setpoint per pump (Hydraulic Lab)', coverage: 'Simulated' as const, value: 'Cuts kWh/m³ and softens duty-point shocks', needs: 'Drive comms + speed feedback per pump' },
+              { device: 'Battery / UPS / standalone inverters', instances: 0, points: '—', coverage: 'Not modelled' as const, value: 'Ride-through for controls/comms during transfer — no claim made today', needs: 'Nameplate kW/kWh + SOC telemetry in site config, then an SOC engine model' },
+              { device: 'Feeders / breakers', instances: mine.feeders.length, points: 'Trip / restore / degraded / isolated / maintenance (register below)', coverage: 'Simulated' as const, value: 'Fault isolation and deliberate load shedding', needs: 'Breaker points, protection interlocks, arc-flash study reference' },
+              { device: 'Dewatering pumps', instances: mine.pumps.filter((p) => p.installed !== false).length, points: 'Start / stop / standby / maintenance; shed planner above', coverage: 'Simulated' as const, value: 'Core flood-prevention control', needs: 'MCC/PLC starters, run feedback, dry-run interlocks' },
+              { device: 'Discharge valves (per sump main)', instances: mine.sumps.filter((s) => s.dischargePipe).length, points: 'Valve openness + pipe assumptions (Hydraulic Lab)', coverage: 'Simulated' as const, value: 'Throttle stations and balance duty points', needs: 'Actuator position feedback, travel limits, fail-safe state' },
+              { device: 'Hoist & ore routes', instances: (mine.materialHandling?.routes.length ?? 0) + (mine.materialHandling?.hoistId ? 1 : 0), points: 'Route enable, hoist run, route/hoist capacities (Production)', coverage: 'Simulated' as const, value: 'Production continuity during disruption', needs: 'PLC route interlocks, capacity proving under load' },
+              { device: 'Plant production load', instances: 1, points: 'Production load scale + shift schedule (Engineering Lab)', coverage: 'Simulated' as const, value: 'Deliberate curtailment frees power for dewatering', needs: 'Plant control interface + production authority' },
+              { device: 'Sensors & telemetry', instances: mine.sensors.length, points: 'None — read-only by design (stale-forcing exists only as a test tool)', coverage: 'Read-only' as const, value: 'Trustworthy feedback for every control loop above', needs: 'Historian read path (pluggable — Integrations page)' },
+            ].map((row) => (
+              <tr key={row.device} className="hover:bg-ink-800">
+                <Td><span className="text-[11.5px] font-medium text-ink-100">{row.device}</span></Td>
+                <Td align="right" className="num">{row.instances}</Td>
+                <Td className="text-2xs leading-relaxed text-ink-300">{row.points}</Td>
+                <Td><Badge tone={row.coverage === 'Simulated' ? 'cyan' : row.coverage === 'Not modelled' ? 'amber' : 'neutral'}>{row.coverage}</Badge></Td>
+                <Td className="max-w-[240px] text-2xs leading-relaxed text-ink-400">{row.value}</Td>
+                <Td className="max-w-[260px] text-2xs leading-relaxed text-ink-400">{row.needs}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </TableShell>
+        <div className="border-t border-[color:var(--hairline)] px-3 py-2 text-[11px] leading-relaxed text-ink-400">
+          “Simulated” means the control acts on this scenario’s model today, with the same state the forecasts and
+          analytics use. Real plant control additionally requires commissioned gateway points, feedback proving and
+          interlocks under Operational mode (Governance) — this inventory maps 1:1 to the gateway tag list to build.
+        </div>
+      </Panel>
+
       <div className="mt-2 grid gap-2 xl:grid-cols-[1.3fr_1fr]">
         <Panel>
           <PanelTitle right={<span className="font-mono text-[9px] text-ink-500">kW · logged telemetry</span>}>
