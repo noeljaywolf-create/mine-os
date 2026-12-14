@@ -40,6 +40,10 @@ export interface ElectricalSupply {
   degradedSupplyRatio: number;
   /** Minimum supply ratio floor in feeder overload rationing. */
   minSupplyRatio: number;
+  /** Usable generator fuel capacity (litres). Site configuration; endurance is only estimated when configured. */
+  fuelCapacityLitres?: number;
+  /** Generator fuel consumption (litres per kWh generated). Site configuration. */
+  fuelConsumptionLitresPerKwh?: number;
 }
 
 /**

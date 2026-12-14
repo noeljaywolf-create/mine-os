@@ -17,16 +17,17 @@ import {
   Th,
   cx,
 } from '../design-system';
-import { useAnalytics, useAssumptions, useDerived, useRun } from '../store/hooks';
+import { useAnalytics, useAssumptions, useDerived, useForecasts, useRun } from '../store/hooks';
 import { useMineStore } from '../store/mineStore';
 
-import { formatFlow, formatMoney, formatPower } from '../domain/units';
+import { formatDurationHours, formatFlow, formatMoney, formatPower } from '../domain/units';
 
 export function Energy() {
   const mine = useMineStore((s) => s.mine);
   const analytics = useAnalytics();
   const assumptions = useAssumptions();
   const derived = useDerived();
+  const forecasts = useForecasts();
   const run = useRun();
   const setFeederStatus = useMineStore((s) => s.setFeederStatus);
   const selectAsset = useMineStore((s) => s.selectAsset);
@@ -50,6 +51,24 @@ export function Energy() {
   }));
 
   const failedFeeders = demandByFeeder.filter((row) => row.state?.supplyRatio < 0.99);
+
+  // Backup endurance is a snapshot estimate from CONFIGURED fuel values only.
+  // When fuel capacity/consumption are not configured it reports "not configured"
+  // instead of inventing a runtime.
+  const supply = mine.electricalSupply;
+  const generatorKw = supply?.generatorCapacityKw ?? 0;
+  const totalDemandKw = demandByFeeder.reduce((sum, row) => sum + row.load, 0);
+  const burnKw = Math.min(totalDemandKw, generatorKw);
+  const fuelCapacityLitres = supply?.fuelCapacityLitres;
+  const fuelRate = supply?.fuelConsumptionLitresPerKwh;
+  const burnRateLph = fuelRate != null && burnKw > 0 ? burnKw * fuelRate : null;
+  const enduranceHours = fuelCapacityLitres != null && burnRateLph != null && burnRateLph > 0 ? fuelCapacityLitres / burnRateLph : null;
+  const shortfallKw = Math.max(0, totalDemandKw - generatorKw);
+  const productionSupportedPct = totalDemandKw > 0 && generatorKw > 0 ? Math.min(100, (generatorKw / totalDemandKw) * 100) : null;
+  const criticalEta = mine.sumps
+    .map((s) => ({ sumpName: s.name, eta: forecasts[s.id]?.timeToCriticalHours ?? null }))
+    .filter((row) => row.eta != null)
+    .sort((a, b) => (a.eta ?? 0) - (b.eta ?? 0))[0];
 
   return (
     <div>
@@ -89,6 +108,37 @@ export function Energy() {
           <Metric label="Energy cost" value={formatMoney(analytics.energy.costUSD)} hint={`${analytics.elapsedHours.toFixed(2)} h elapsed`} tone="neutral" />
         </MetricCell>
       </MetricGrid>
+
+      <Panel className="mt-2">
+        <PanelTitle right={<Badge tone={generatorKw <= 0 ? 'neutral' : shortfallKw > 0 ? 'amber' : 'green'} dot>{generatorKw <= 0 ? 'no backup configured' : shortfallKw > 0 ? 'backup shortfall at current demand' : 'backup covers current demand'}</Badge>}>Backup power analysis — how long can we run?</PanelTitle>
+        <div className="grid gap-2 p-3 md:grid-cols-2">
+          <div className="min-w-0">
+            <KeyValue label="Generator rating (configured)" value={generatorKw > 0 ? `${generatorKw} kW` : 'Not configured'} />
+            <KeyValue label="Current connected demand" value={formatPower(totalDemandKw)} />
+            <KeyValue label="Shortfall if utility is lost" value={generatorKw <= 0 ? '—' : shortfallKw > 0 ? `${shortfallKw.toFixed(0)} kW` : 'None at current demand'} tone={shortfallKw > 0 ? 'amber' : 'green'} />
+            <KeyValue label="Fuel capacity (configured)" value={fuelCapacityLitres != null ? `${fuelCapacityLitres} L` : 'Not configured'} />
+            <KeyValue label="Burn rate at current load (modelled)" value={burnRateLph != null ? `${burnRateLph.toFixed(1)} L/h` : fuelRate == null ? 'Not configured — set fuel consumption' : 'No generator load'} />
+            <KeyValue label="Endurance at current load (modelled)" value={enduranceHours != null ? `${enduranceHours.toFixed(1)} h` : fuelCapacityLitres == null || fuelRate == null ? 'Not configured' : 'No generator load'} tone={enduranceHours != null && enduranceHours < 6 ? 'amber' : 'green'} />
+            <KeyValue label="Demand coverage on backup (snapshot)" value={productionSupportedPct != null ? `${productionSupportedPct.toFixed(0)}% of current demand` : '—'} />
+            <KeyValue label="Earliest sump critical ETA (current forecast)" value={criticalEta ? `${criticalEta.sumpName} · ${formatDurationHours(criticalEta.eta ?? 0)}` : 'None in forecast horizon'} tone={criticalEta && (criticalEta.eta ?? 99) < 6 ? 'red' : 'neutral'} />
+            <p className="mt-2 text-[11px] leading-relaxed text-ink-400">
+              Snapshot estimate at current modelled demand using the configured fuel values above
+              (demo site configuration — replace with measured genset capacity/consumption). It does not simulate
+              priority load-shedding: use Engineering Lab → Resilience for a full backup scenario run.
+              Cumulative fuel-to-date is not shown because most energy to date was utility-supplied.
+            </p>
+          </div>
+          <div className="min-w-0">
+            <BarChart
+              categories={['Current connected demand', 'Backup generator capacity']}
+              series={[{ name: 'kW', data: [Number(totalDemandKw.toFixed(0)), Number(generatorKw.toFixed(0))], color: '#20D6E8' }]}
+              height={210}
+              yName="kW"
+            />
+            <p className="mt-1 text-[10px] leading-relaxed text-ink-500">Configured snapshot values only. If either value is unconfigured the endurance rows above state so explicitly — no runtime is invented.</p>
+          </div>
+        </div>
+      </Panel>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-[1.3fr_1fr]">
         <Panel>

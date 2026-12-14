@@ -1045,6 +1045,9 @@ export const MINE: MineDefinition = {
     powerFactor: 0.9,
     degradedSupplyRatio: 0.55,
     minSupplyRatio: 0.25,
+    // Synthetic demo fuel assumptions — replace with measured genset data per site.
+    fuelCapacityLitres: 900,
+    fuelConsumptionLitresPerKwh: 0.27,
   },
   id: 'mine-kestrel-ridge',
   name: 'Kestrel Ridge Underground',

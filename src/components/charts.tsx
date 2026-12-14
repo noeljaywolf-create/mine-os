@@ -493,4 +493,66 @@ export function PieChart(props: {
   return <EChart option={pieOption(rest)} height={height} />;
 }
 
+export function histogramOption(args: {
+  values: number[];
+  bins?: number;
+  unit?: string;
+  color?: string;
+}): EChartsOption {
+  const bins = Math.max(2, Math.min(12, args.bins ?? 6));
+  const finite = args.values.filter((v) => Number.isFinite(v));
+  if (!finite.length) {
+    return {
+      animationDuration: 240,
+      graphic: [{ type: 'text', left: 'center', top: 'middle', style: { text: 'No data', fill: CHART_COLORS.label, fontSize: 12 } }],
+      series: [{ type: 'bar', data: [] }],
+    };
+  }
+  const lo = Math.min(...finite);
+  const hi = Math.max(...finite);
+  const span = hi - lo || Math.abs(hi) || 1;
+  const width = span / bins;
+  const counts = new Array<number>(bins).fill(0);
+  for (const v of finite) {
+    const idx = Math.min(bins - 1, Math.floor((v - lo) / width));
+    counts[idx] += 1;
+  }
+  const categories = counts.map((_, i) => `${(lo + i * width).toFixed(2)}–${(lo + (i + 1) * width).toFixed(2)}`);
+  return {
+    animationDuration: 240,
+    grid: baseGrid({ top: 18, bottom: 34, left: 40, right: 14 }),
+    tooltip: { trigger: 'item', ...tooltipStyle(), formatter: (p: unknown) => { const d = p as { name: string; value: number }; return `${d.name}${args.unit ?? ''}<br/><b>${d.value}</b> item(s)`; } },
+    xAxis: {
+      type: 'category',
+      data: categories,
+      ...axisStyle(),
+      splitLine: { show: false },
+      axisLabel: { color: CHART_COLORS.label, fontSize: 9, fontFamily: 'IBM Plex Mono, monospace', interval: 0, rotate: 0, overflow: 'truncate' as const, width: 72 },
+    },
+    yAxis: {
+      type: 'value',
+      name: 'count',
+      nameTextStyle: { color: CHART_COLORS.label, fontSize: 10 },
+      minInterval: 1,
+      ...axisStyle(),
+    },
+    series: [
+      {
+        name: 'count',
+        type: 'bar' as const,
+        data: counts,
+        barMaxWidth: 34,
+        itemStyle: { color: args.color ?? CHART_COLORS.cyan },
+        emphasis: { itemStyle: { opacity: 1 } },
+      },
+    ],
+  };
+}
+
+/** Histogram of a numeric sample (counts per equal-width bin). */
+export function HistogramChart(props: { values: number[]; bins?: number; unit?: string; color?: string; height?: number }) {
+  const { height = 210, ...rest } = props;
+  return <EChart option={histogramOption(rest)} height={height} />;
+}
+
 export { CHART_COLORS };

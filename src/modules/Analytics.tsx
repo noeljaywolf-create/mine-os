@@ -1,7 +1,7 @@
 import { Download, ShieldCheck } from 'lucide-react';
 import { MODULE_BY_ID } from '../app/modules';
 import { ModuleHeader, PanelTitle } from '../components/ModuleHeader';
-import { BarChart } from '../components/charts';
+import { BarChart, HistogramChart, PieChart } from '../components/charts';
 import {
   Badge,
   Button,
@@ -96,6 +96,41 @@ export function Analytics() {
           <Metric label="Value exposure" value={formatMoney(analytics.zones.reduce((sum, zone) => sum + zone.lostValueUSD, 0))} hint="modelled, scenario assumptions" tone="amber" />
         </MetricCell>
       </MetricGrid>
+
+      <div className="mt-2 grid gap-2 md:grid-cols-3">
+        <Panel>
+          <PanelTitle right={<span className="font-mono text-[9px] text-ink-500">modelled cost share</span>}>Energy cost by pump</PanelTitle>
+          <div className="p-2">
+            <PieChart
+              data={analytics.energy.byPump.map((row, i) => ({ name: row.pumpName, value: Math.round(row.energyCostUSD), color: ['#20D6E8', '#C6B99D', '#22C55E', '#A78BFA', '#7AE7F5', '#EF4444'][i % 6] }))}
+              unit=" USD"
+              height={205}
+            />
+          </div>
+        </Panel>
+        <Panel>
+          <PanelTitle right={<span className="font-mono text-[9px] text-ink-500">m³/h, snapshot</span>}>Inflow vs outflow by sump</PanelTitle>
+          <div className="p-2">
+            <BarChart
+              categories={analytics.waterBalance.map((row) => row.sumpName.replace(' Sump ', ' '))}
+              series={[
+                { name: 'inflow', data: analytics.waterBalance.map((row) => Number(row.inflowM3h.toFixed(0))), color: '#20D6E8' },
+                { name: 'outflow', data: analytics.waterBalance.map((row) => Number(row.outflowM3h.toFixed(0))), color: '#22C55E' },
+              ]}
+              height={205}
+              yName="m³/h"
+              legend
+            />
+          </div>
+        </Panel>
+        <Panel>
+          <PanelTitle right={<span className="font-mono text-[9px] text-ink-500">configured inputs</span>}>Pump condition distribution</PanelTitle>
+          <div className="p-2">
+            <HistogramChart values={mine.pumps.map((p) => p.health)} bins={6} color="#A78BFA" height={205} />
+            <p className="px-1 pb-1 text-[10px] leading-relaxed text-ink-500">Histogram of configured pump health inputs (0–1) across installed and slot pumps. This is an input distribution, not measured failure statistics.</p>
+          </div>
+        </Panel>
+      </div>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-[1.3fr_1fr]">
         <Panel>

@@ -186,6 +186,11 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
             <KeyValue label="Rated head / lift" value={`${pump.ratedHeadM} m / ${pump.liftHeadM} m`} />
             <KeyValue label="Modelled health" value={`${(pump.health * 100).toFixed(0)}%`} tone={pump.health < 0.8 ? 'amber' : 'green'} />
             <KeyValue label="Efficiency" value={`${(pump.efficiency * 100).toFixed(0)}%`} />
+            <KeyValue label="Energy consumed" value={`${(displayWorld.pumps[pump.id]?.energyKwh ?? 0).toFixed(0)} kWh`} />
+            <KeyValue
+              label="Fuel equiv. (est.)"
+              value={mine.electricalSupply?.fuelConsumptionLitresPerKwh != null ? `${(((displayWorld.pumps[pump.id]?.energyKwh ?? 0) * mine.electricalSupply.fuelConsumptionLitresPerKwh)).toFixed(1)} L if generator-supplied` : 'Not configured'}
+            />
             <div className="mt-3"><AssetGraph assetId={pump.id} /></div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <div>
@@ -311,6 +316,34 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
             <KeyValue label="Lost value" value={formatMoney(zoneState.lostValueUSD)} />
           </div>
         )}
+
+        <div className="mt-4">
+          <div className="label-micro mb-1.5">Traceable failures</div>
+          {relatedIncidents.length === 0 ? (
+            <p className="text-2xs leading-relaxed text-ink-400">
+              No incident references this asset in the current run. Absence of an incident is not proof of health —
+              check the status reason and evidence for this asset.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {relatedIncidents.slice(0, 6).map((incident) => (
+                <button
+                  key={incident.id}
+                  onClick={() => selectAsset({ incidentId: incident.id })}
+                  className="block w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2 py-1.5 text-left hover:border-ink-500"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Badge tone={incident.severity === 'critical' ? 'red' : incident.severity === 'high' ? 'amber' : 'neutral'}>{incident.severity}</Badge>
+                    <span className="font-mono text-[9px] text-ink-400">{incident.reference}</span>
+                    <span className="ml-auto font-mono text-[9px] text-ink-500">{incident.state}</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-ink-100">{incident.title}</div>
+                  <div className="text-[9.5px] text-ink-500">{formatTimestamp(incident.openedAtMs)} · root: {incident.rootAssetId ?? 'unidentified'}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         {sensorsForAsset.length > 0 && (
           <div className="mt-4">

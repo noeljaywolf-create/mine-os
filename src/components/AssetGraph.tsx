@@ -91,11 +91,44 @@ export function AssetGraph({ assetId }: { assetId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assetId, sump?.id, sumpState?.volumeM3, sumpState?.levelM]);
 
+  const perfOption = useMemo<EChartsOption | null>(() => {
+    if (!pump || !pumpState) return null;
+    const flowPct = pump.ratedFlowM3h > 0 ? (pumpState.flowM3h / pump.ratedFlowM3h) * 100 : null;
+    const powerPct = pump.powerRequiredKw > 0 ? (pumpState.powerKw / pump.powerRequiredKw) * 100 : null;
+    const effPct = pumpState.hydraulic?.status === 'solved' && pump.efficiency > 0 ? (pumpState.hydraulic.efficiency / pump.efficiency) * 100 : null;
+    const values = [flowPct, powerPct, effPct].map((v) => (v == null ? null : Number(v.toFixed(1))));
+    const maxY = Math.max(100, ...values.map((v) => v ?? 0)) * 1.18;
+    return {
+      animationDuration: 240,
+      tooltip: { trigger: 'item', backgroundColor: '#101418', borderColor: '#42535C', textStyle: { color: '#EAF0F2', fontSize: 11 }, formatter: (p: unknown) => { const d = p as { name: string; value: number | null }; return `${d.name}<br/><b>${d.value == null ? 'not available (no solved duty)' : `${d.value}% of rated`}</b>`; } },
+      grid: { left: 40, right: 12, top: 18, bottom: 30 },
+      xAxis: { type: 'category' as const, data: ['Flow vs rated', 'Power vs required', 'Efficiency vs rated'], axisLabel: { color: '#AAB5BC', fontSize: 9, fontFamily: 'IBM Plex Mono, monospace', interval: 0, overflow: 'truncate' as const, width: 84 }, axisLine: { lineStyle: { color: '#34434B' } }, splitLine: { show: false } },
+      yAxis: { type: 'value' as const, max: maxY, name: '%', nameTextStyle: { color: '#AAB5BC', fontSize: 10 }, axisLabel: { color: '#AAB5BC', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace', formatter: '{value}%' }, splitLine: { lineStyle: { color: '#29353D' } } },
+      series: [
+        {
+          name: 'Performance',
+          type: 'bar' as const,
+          barMaxWidth: 34,
+          data: values.map((v, i) => ({ value: v, itemStyle: { color: ['#20D6E8', '#22C55E', '#A78BFA'][i] } })),
+          label: { show: true, position: 'top' as const, color: '#EAF0F2', fontSize: 10, fontFamily: 'IBM Plex Mono, monospace', formatter: (p: unknown) => { const d = p as { value: number | null }; return d.value == null ? '—' : `${d.value}%`; } },
+        },
+      ],
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assetId, pump?.id, pumpState?.flowM3h, pumpState?.powerKw, pumpState?.hydraulic?.status, pumpState?.hydraulic?.efficiency]);
+
   if (pump) {
     return (
       <div>
         <div className="label-micro mb-1.5">Pump curve — {pump.name}</div>
         {pumpOption ? <EChart option={pumpOption} height={220} /> : <NoDataState title="No configured discharge pipe" detail="This pump station has no configured discharge pipe in the mine definition, so no system curve can be drawn. Configure the sump discharge pipe in site configuration." />}
+        {perfOption && (
+          <div className="mt-3">
+            <div className="label-micro mb-1.5">Performance vs rated — current step</div>
+            <EChart option={perfOption} height={150} />
+            <p className="mt-1 text-[10px] leading-relaxed text-ink-500">Modelled snapshot ratios. Efficiency shows “—” unless the hydraulic duty solved this step.</p>
+          </div>
+        )}
       </div>
     );
   }
