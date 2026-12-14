@@ -55,7 +55,7 @@ governance beyond the underground boundary, and enterprise backend services.
 ## 3. Unplanned downtime economics — reactive maintenance is the silent killer
 
 **Evidence**
-- ABB surveyed 3,600 senior decision-makers: **44% experience equipment interruptions at least monthly, 14% weekly**; most estimate $10k–$500k/hour cost; only 1 in 5 of those with weekly interruptions actually runs a proactive modernisation plan [ABB](https://new.abb.com/news/detail/129763/industrial-downtime-costs-up-to-500-000-per-hour-and-can-happen-every-week).
+- ABB surveyed 3,600 senior decision-makers: **44% experience equipment interruptions at least monthly, 14% weekly**; most estimate $10k–$500k/hour cost; only 1 in 5 of those with weekly interruptions actually runs a proactive modernisation plan [ABB study via Australian Mining](https://www.australianmining.com.au/modernisation-for-operational-resilience/).
 - Australian research puts average unplanned-downtime cost at **$281,879/hour**, maintenance at **30–40% of site running costs**, and shows planned repair of the same failure at a fraction of reactive cost (7 days reactive vs 1–2 days planned in a documented excavator case) [Amplis Research](https://amplis.io/research/real-cost-reactive-maintenance-mining).
 - Predictive analytics case: early injector-wear detection on mining gensets → 98% unplanned-downtime reduction, $18m saved [Cummins](https://www.cummins.com/en-na/case-studies/preventech-predictive-analytics-boost-availability).
 
@@ -70,7 +70,7 @@ governance beyond the underground boundary, and enterprise backend services.
 **Evidence**
 - Systematic review (2025): pumps consume **18–28% of plant energy** and ~7% of site water, yet are routinely overlooked; an availability/efficiency/water-utilisation triangle is proposed as a sustainability snapshot [Minerals Engineering systematic review](https://doi.org/10.1016/j.mineng.2025.109731).
 - Erosion + cavitation are the two dominant centrifugal-pump deterioration mechanisms; both reshape impeller geometry, degrade head/efficiency and induce vibration that damages bearings/seals [PMC review](https://pmc.ncbi.nlm.nih.gov/articles/PMC7865773/).
-- Operation far from best-efficiency point (BEP) concentrates wear: heavy-duty slurry guidance narrows the acceptable band to roughly **0.7–1.2 × QBEP**; optimised hydraulics report up to 6× wet-part life and ~10% efficiency gain [Myznikov/BMBP](http://tsold.upwr.edu.pl/ts17/files/proceedings/213%20Myznikov%20-%20Optimization%20of%20the%20Hydraulic%20Part%20of%20Slurry%20Pumps%20To%20increase%20Efficiency%20and%20Reduce%20Abrasive%20Wear.pdf).
+- Operation far from best-efficiency point (BEP) concentrates wear: heavy-duty slurry guidance narrows the acceptable band to roughly **0.7–1.2 × QBEP**; optimised hydraulics report up to 6× wet-part life and ~10% efficiency gain (Myznikov/BMBP, slurry-pump hydraulic-part optimisation proceedings paper).
 - Solids above ~0.5% concentration can halve component life (≈5,000 h → ≈2,500 h) and cut head 8–10% [TAJET 2026](https://doi.org/10.37547/tajet/volume08issue06-07).
 
 **MINE OS today** — per-pump solved duty points vs rated duty, suction-K restriction modelling, condition degradation, efficiency falloff — but **no BEP band**: `ratedFlowM3h` is the synthetic duty point, not a configured BEP.
@@ -82,7 +82,7 @@ governance beyond the underground boundary, and enterprise backend services.
 **Evidence**
 - 257 TSF failures since 1915 released ~250 Mm³, killed ~2,650 people; failures arise from **interacting** geotechnical, hydrological, operational and governance weaknesses — monitoring only reduces risk when tied to explicit trigger-action-response decisions [Nature Reviews Earth & Environment](https://www.nature.com/articles/s43017-024-00576-4).
 - GISTM conformance (ICMM, Aug 2025): 558 facilities full / 278 partial of 836; highest-consequence facilities lead, smaller ones lag at 53–65% [ICMM Tailings Progress Report](https://pimcore.icmm.com/website/publications/pdfs/innovation/2025/tailings-progress-report.pdf).
-- Water-data gap analysis: **79% of GISTM water-topic deficiencies are simply missing data** [IMWA 2025](https://www.imwa.info/docs/imwa_2025/IMWA2025_Leahy_1082.pdf).
+- Water-data gap analysis: **79% of GISTM water-topic deficiencies are simply missing data** (Leahy, IMWA 2025 conference paper on mine water in the GISTM).
 - ICMM guidance: keep clean water off tailings, know every inflow/outflow, sitewide emergency preparedness including power loss [ICMM Tailings Management](https://hub.icmm.com/website/publications/pdfs/environmental-stewardship/2021/guidance_tailings-management.pdf).
 
 **MINE OS today** — underground sump water balance only. **TSF is out of scope and must not be implied.** If pursued: separate surface water-balance/TSF module with pond level, beach/freeboard proxies, TARPs linked to incidents, and GISTM-aligned evidence registers — a partner/site engineering engagement, not a UI claim.
