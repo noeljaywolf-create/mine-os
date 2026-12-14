@@ -46,6 +46,49 @@ function copyDuties(states: Record<PumpId, PumpRuntimeState>) {
     hydraulic: state.hydraulic ? { ...state.hydraulic, warnings: [...state.hydraulic.warnings] } : undefined }]));
 }
 
+export interface BackupEndurance {
+  /** Generator output assumed for burn calculation: min(demand, generator rating). */
+  burnKw: number;
+  /** Modelled fuel burn at that output. Null when consumption is not configured. */
+  burnRateLph: number | null;
+  /** Hours until configured fuel is exhausted at that burn rate. Null when fuel is not configured or load is zero. */
+  enduranceHours: number | null;
+  /** Demand above generator rating that cannot be supplied on backup. */
+  shortfallKw: number;
+  /** Share of current demand the generator rating can cover (0–100). Null when demand or rating is zero/unknown. */
+  coveragePct: number | null;
+}
+
+/**
+ * Snapshot backup-endurance estimate from CONFIGURED values only.
+ * Endurance is never invented: without configured fuel capacity and
+ * consumption it stays null so callers must report "not configured".
+ * While demand exceeds the generator rating the generator runs at full
+ * output, so shedding load only extends endurance once demand falls
+ * back to/below the rating — that behaviour falls out of burnKw here.
+ */
+export function backupEndurance(args: {
+  demandKw: number;
+  generatorKw: number;
+  fuelCapacityLitres?: number;
+  fuelConsumptionLitresPerKwh?: number;
+}): BackupEndurance {
+  const demandKw = Math.max(0, args.demandKw);
+  const generatorKw = Math.max(0, args.generatorKw);
+  const burnKw = Math.min(demandKw, generatorKw);
+  const burnRateLph = args.fuelConsumptionLitresPerKwh != null && burnKw > 0 ? burnKw * args.fuelConsumptionLitresPerKwh : null;
+  const enduranceHours = args.fuelCapacityLitres != null && burnRateLph != null && burnRateLph > 0
+    ? args.fuelCapacityLitres / burnRateLph
+    : null;
+  return {
+    burnKw,
+    burnRateLph,
+    enduranceHours,
+    shortfallKw: Math.max(0, demandKw - generatorKw),
+    coveragePct: demandKw > 0 && generatorKw > 0 ? Math.min(100, (generatorKw / demandKw) * 100) : null,
+  };
+}
+
 export function feederSupplyRatio(feeder: ElectricalFeeder, status: FeederRuntimeState['status'], mine?: MineDefinition): number {
   switch (status) {
     case 'energised':

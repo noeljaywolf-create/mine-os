@@ -1040,6 +1040,7 @@ export const MINE: MineDefinition = {
   materialHandling,
   electricalSupply: {
     utilityName: 'Incoming utility / SS-1',
+    generatorName: 'Backup generator G-1',
     utilityCapacityKw: 2000,
     generatorCapacityKw: 250,
     powerFactor: 0.9,

@@ -30,6 +30,8 @@ export interface PlantDefinition {
 /** Site electrical supply configuration. All values are site data, never code defaults. */
 export interface ElectricalSupply {
   utilityName: string;
+  /** Display name of the configured backup generator. Site configuration. */
+  generatorName?: string;
   /** Total upstream utility source budget (kW). */
   utilityCapacityKw: number;
   /** Configured backup generator rating (kW) used when no scenario override is set. */

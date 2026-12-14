@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Zap } from 'lucide-react';
 import { MODULE_BY_ID } from '../app/modules';
@@ -17,7 +18,8 @@ import {
   Th,
   cx,
 } from '../design-system';
-import { useAnalytics, useAssumptions, useDerived, useForecasts, useRun } from '../store/hooks';
+import { useActiveScenario, useAnalytics, useAssumptions, useDerived, useDisplayWorld, useForecasts, useRun } from '../store/hooks';
+import { backupEndurance } from '../simulation/plant';
 import { useMineStore } from '../store/mineStore';
 
 import { formatDurationHours, formatFlow, formatMoney, formatPower } from '../domain/units';
@@ -31,6 +33,10 @@ export function Energy() {
   const run = useRun();
   const setFeederStatus = useMineStore((s) => s.setFeederStatus);
   const selectAsset = useMineStore((s) => s.selectAsset);
+  const scenario = useActiveScenario();
+  const world = useDisplayWorld();
+  const pilot = useMineStore((s) => s.pilot);
+  const applyOverrides = useMineStore((s) => s.applyEngineeringOverrides);
 
   const powerSensors = mine.sensors.filter((sensor) => sensor.kind === 'power');
   const historyLength = Math.min(...powerSensors.map((sensor) => (run.telemetry[sensor.id] ?? []).length));
@@ -58,13 +64,39 @@ export function Energy() {
   const supply = mine.electricalSupply;
   const generatorKw = supply?.generatorCapacityKw ?? 0;
   const totalDemandKw = demandByFeeder.reduce((sum, row) => sum + row.load, 0);
-  const burnKw = Math.min(totalDemandKw, generatorKw);
   const fuelCapacityLitres = supply?.fuelCapacityLitres;
   const fuelRate = supply?.fuelConsumptionLitresPerKwh;
-  const burnRateLph = fuelRate != null && burnKw > 0 ? burnKw * fuelRate : null;
-  const enduranceHours = fuelCapacityLitres != null && burnRateLph != null && burnRateLph > 0 ? fuelCapacityLitres / burnRateLph : null;
-  const shortfallKw = Math.max(0, totalDemandKw - generatorKw);
-  const productionSupportedPct = totalDemandKw > 0 && generatorKw > 0 ? Math.min(100, (generatorKw / totalDemandKw) * 100) : null;
+  const backup = backupEndurance({ demandKw: totalDemandKw, generatorKw, fuelCapacityLitres, fuelConsumptionLitresPerKwh: fuelRate });
+  const { burnRateLph, enduranceHours, shortfallKw } = backup;
+  const productionSupportedPct = backup.coveragePct;
+
+  // Load-shed planner: running pumps ranked by kW saved per m³/h lost (least
+  // efficient duty first). Endurance gains are modelled from configured fuel.
+  const [shedSelected, setShedSelected] = useState<string[]>([]);
+  const [shedMsg, setShedMsg] = useState('');
+  const [deviceMsg, setDeviceMsg] = useState('');
+  const shedCandidates = mine.pumps
+    .map((pump) => {
+      const state = derived.pumpStates[pump.id];
+      const runningAtSump = mine.pumps.filter((p) => p.sumpId === pump.sumpId && derived.pumpStates[p.id]?.mode === 'running').length;
+      return { pump, state, sumpName: mine.sumps.find((s) => s.id === pump.sumpId)?.name ?? pump.sumpId, soleDuty: runningAtSump <= 1 };
+    })
+    .filter((row) => row.state?.mode === 'running' && (row.state.powerKw ?? 0) > 0)
+    .map((row) => ({ ...row, specific: row.state!.flowM3h > 0 ? row.state!.powerKw / row.state!.flowM3h : Number.POSITIVE_INFINITY }))
+    .sort((a, b) => b.specific - a.specific);
+  const shedSavingKw = shedCandidates.filter((r) => shedSelected.includes(r.pump.id)).reduce((sum, r) => sum + (r.state?.powerKw ?? 0), 0);
+  const shedFlowLost = shedCandidates.filter((r) => shedSelected.includes(r.pump.id)).reduce((sum, r) => sum + (r.state?.flowM3h ?? 0), 0);
+  const backupAfterShed = backupEndurance({ demandKw: Math.max(0, totalDemandKw - shedSavingKw), generatorKw, fuelCapacityLitres, fuelConsumptionLitresPerKwh: fuelRate });
+  const applyShed = () => {
+    const r = applyOverrides({ pumpOverrides: Object.fromEntries(shedSelected.map((id) => [id, { mode: 'stopped' as const }])) });
+    setShedMsg(r.message);
+    if (r.ok) setShedSelected([]);
+  };
+  const eng = world.scenarioSnapshot?.engineering ?? scenario.overrides.engineering ?? {};
+  const applyDevice = (patch: Parameters<typeof applyOverrides>[0]['engineering']) => {
+    const r = applyOverrides({ engineering: patch });
+    setDeviceMsg(r.message);
+  };
   const criticalEta = mine.sumps
     .map((s) => ({ sumpName: s.name, eta: forecasts[s.id]?.timeToCriticalHours ?? null }))
     .filter((row) => row.eta != null)
@@ -137,6 +169,96 @@ export function Energy() {
             />
             <p className="mt-1 text-[10px] leading-relaxed text-ink-500">Configured snapshot values only. If either value is unconfigured the endurance rows above state so explicitly — no runtime is invented.</p>
           </div>
+        </div>
+
+        <div className="border-t border-[color:var(--hairline)] px-3 py-3">
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-semibold text-ink-100">Switch off to extend operation</span>
+            <Badge tone="neutral">ranked: least efficient duty first</Badge>
+            {enduranceHours == null && <Badge tone="neutral">endurance not configured — savings shown in kW only</Badge>}
+          </div>
+          <p className="mb-2 text-[11px] leading-relaxed text-ink-400">
+            Select running pumps to shed. While demand exceeds the generator rating, shedding only extends endurance
+            once load falls to/below the rating (the generator otherwise still runs at full output) — the gains below
+            show that honestly. “Sole duty” pumps are flagged: switching them off risks their sump.
+          </p>
+          {shedCandidates.length === 0 ? (
+            <p className="text-[11px] text-ink-400">No running pumps drawing power in the current step — nothing to shed.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {shedCandidates.map((row) => {
+                const kw = row.state?.powerKw ?? 0;
+                const after = backupEndurance({ demandKw: Math.max(0, totalDemandKw - kw), generatorKw, fuelCapacityLitres, fuelConsumptionLitresPerKwh: fuelRate });
+                const gain = enduranceHours != null && after.enduranceHours != null ? after.enduranceHours - enduranceHours : null;
+                const gainText = gain == null ? 'endurance not configured' : gain <= 0.01 ? 'no endurance gain until load ≤ generator rating' : `+${gain.toFixed(1)} h endurance`;
+                return (
+                  <label key={row.pump.id} className="flex cursor-pointer items-start gap-2 rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-2.5 py-2 hover:border-ink-500">
+                    <input type="checkbox" className="mt-0.5 shrink-0 accent-[#20D6E8]" checked={shedSelected.includes(row.pump.id)} onChange={(e) => setShedSelected((prev) => e.target.checked ? [...prev, row.pump.id] : prev.filter((id) => id !== row.pump.id))} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[12px] font-medium text-ink-100">{row.pump.name}</span>
+                        <span className="text-[10px] text-ink-500">{row.sumpName}</span>
+                        {row.soleDuty && <Badge tone="red">sole duty</Badge>}
+                        <span className="ml-auto font-mono text-[10px] text-ink-300">{kw.toFixed(0)} kW · {(row.state?.flowM3h ?? 0).toFixed(0)} m³/h</span>
+                      </span>
+                      <span className="block text-[10px] leading-relaxed text-ink-500">Shedding saves {kw.toFixed(0)} kW · {gainText}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-ink-300">
+              Selected saving <strong className="text-ink-100">{shedSavingKw.toFixed(0)} kW</strong> · flow lost <strong className="text-ink-100">{shedFlowLost.toFixed(0)} m³/h</strong>
+              {shedSelected.length > 0 && <> · endurance now <strong className="text-ink-100">{backupAfterShed.enduranceHours != null ? `${backupAfterShed.enduranceHours.toFixed(1)} h` : 'not configured'}</strong>{enduranceHours != null && backupAfterShed.enduranceHours != null ? ` (was ${enduranceHours.toFixed(1)} h)` : ''} · coverage <strong className="text-ink-100">{backupAfterShed.coveragePct != null ? `${backupAfterShed.coveragePct.toFixed(0)}%` : '—'}</strong></>}
+            </span>
+            <span className="ml-auto flex items-center gap-1.5">
+              <Button size="xs" variant="outline" disabled={!shedSelected.length} onClick={() => setShedSelected([])}>Clear selection</Button>
+              <Button size="xs" variant="primary" disabled={!shedSelected.length} onClick={applyShed}>Apply shed to scenario (simulated)</Button>
+            </span>
+          </div>
+          {shedMsg && <p role="status" className="mt-1.5 text-[11px] text-signal-cyanBright">{shedMsg}</p>}
+        </div>
+      </Panel>
+
+      <Panel className="mt-2">
+        <PanelTitle right={<Badge tone={pilot.gatewayUrl ? 'green' : 'neutral'} dot>{pilot.gatewayUrl ? 'gateway configured' : 'simulation only'}</Badge>}>Connected power sources &amp; control</PanelTitle>
+        <div className="grid gap-2 p-3 md:grid-cols-2">
+          <div className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[13px] font-semibold text-ink-100">{supply?.utilityName ?? 'Utility supply'}</span>
+              <Badge tone={eng.utilityAvailable === false ? 'red' : 'green'}>{eng.utilityAvailable === false ? 'unavailable' : 'available'}</Badge>
+              <span className="ml-auto font-mono text-[10px] text-ink-400">{supply?.utilityCapacityKw != null ? `${supply.utilityCapacityKw} kW source budget` : 'capacity not configured'}</span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Button size="xs" variant="outline" onClick={() => applyDevice({ utilityAvailable: eng.utilityAvailable !== false })}>{eng.utilityAvailable === false ? 'Restore utility (simulated)' : 'Trip utility (simulated)'}</Button>
+            </div>
+          </div>
+          <div className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[13px] font-semibold text-ink-100">{supply?.generatorName ?? 'Backup generator'}</span>
+              <Badge tone={eng.generatorAvailable === false ? 'red' : 'green'}>{eng.generatorAvailable === false ? 'unavailable' : 'available'}</Badge>
+              <Badge tone={eng.backupConnected ? 'green' : 'neutral'}>{eng.backupConnected ? 'connected' : 'disconnected'}</Badge>
+              <span className="ml-auto font-mono text-[10px] text-ink-400">{generatorKw > 0 ? `${generatorKw} kW${fuelCapacityLitres != null ? ` · ${fuelCapacityLitres} L fuel` : ''}` : 'not configured'}</span>
+            </div>
+            <p className="mt-1 text-[10px] leading-relaxed text-ink-500">
+              Switching approved: {eng.switchingApproved ? 'yes (scenario prerequisite set)' : 'no — backup cannot supply a failed feeder until an independent path is approved in the scenario'}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <Button size="xs" variant="outline" onClick={() => applyDevice(eng.backupConnected ? { backupConnected: false, switchingApproved: false } : { backupConnected: true, switchingApproved: true })}>{eng.backupConnected ? 'Disconnect backup (simulated)' : 'Connect backup + approve switching (simulated)'}</Button>
+              <Button size="xs" variant="outline" onClick={() => applyDevice({ generatorAvailable: eng.generatorAvailable === false })}>{eng.generatorAvailable === false ? 'Return generator (simulated)' : 'Make generator unavailable (simulated)'}</Button>
+            </div>
+          </div>
+        </div>
+        <div className="border-t border-[color:var(--hairline)] px-3 py-2">
+          <p className="text-[11px] leading-relaxed text-ink-400">
+            Control readiness:{' '}
+            {pilot.gatewayUrl
+              ? <>gateway <span className="font-mono text-ink-200">{pilot.gatewayUrl}</span> is configured — real dispatch runs through Governance in Operational mode with approvals; the buttons above act on this simulation scenario only.</>
+              : <>no gateway is configured — these buttons control the simulation scenario only. Real generator/inverter/feeder control requires a commissioned read/write gateway, Operational mode, and safety approvals (see Governance). Feeders are tripped/restored in the register below; pumps are started/stopped in DeepWater and Operations Desk.</>}
+          </p>
+          {deviceMsg && <p role="status" className="mt-1 text-[11px] text-signal-cyanBright">{deviceMsg}</p>}
         </div>
       </Panel>
 

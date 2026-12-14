@@ -12,6 +12,7 @@ import { HydraulicAnalyser } from '../components/HydraulicAnalyser';
 import { EngineeringSchematic } from '../components/EngineeringSchematic';
 import type { EngineContext } from '../simulation/engine';
 import { dutyPump, primarySump, standbyPump } from '../domain/siteRoles';
+import { backupEndurance } from '../simulation/plant';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -115,6 +116,27 @@ describe('empty mine core (synthetic demo data off) never crashes on missing ids
       expect(screen.getByTestId('engineering-schematic')).toBeTruthy();
       unmount();
     }
+  });
+});
+
+describe('backup endurance is computed only from configured fuel values', () => {
+  it('reports not-configured endurance instead of inventing a runtime', () => {
+    const unconfigured = backupEndurance({ demandKw: 300, generatorKw: 250 });
+    expect(unconfigured.enduranceHours).toBeNull();
+    expect(unconfigured.burnRateLph).toBeNull();
+    expect(unconfigured.shortfallKw).toBe(50);
+    expect(unconfigured.coveragePct).toBeCloseTo((250 / 300) * 100, 6);
+  });
+
+  it('gains endurance only once shed load brings demand to/below generator rating', () => {
+    const fuel = { fuelCapacityLitres: 900, fuelConsumptionLitresPerKwh: 0.27 };
+    const full = backupEndurance({ demandKw: 300, generatorKw: 250, ...fuel });
+    expect(full.enduranceHours).toBeCloseTo(900 / (250 * 0.27), 6);
+    const smallShed = backupEndurance({ demandKw: 280, generatorKw: 250, ...fuel });
+    expect(smallShed.enduranceHours).toBeCloseTo(full.enduranceHours!, 6);
+    const bigShed = backupEndurance({ demandKw: 200, generatorKw: 250, ...fuel });
+    expect(bigShed.enduranceHours!).toBeGreaterThan(full.enduranceHours!);
+    expect(bigShed.enduranceHours).toBeCloseTo(900 / (200 * 0.27), 6);
   });
 });
 
