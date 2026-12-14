@@ -809,6 +809,8 @@ export interface WorldState {
   step: number;
   /** Battery charge (kWh) when the mine configures a battery source; integrated each step. */
   batteryChargeKwh?: number;
+  /** Stateful per-pump condition tracked across steps (degradation integrates here). */
+  pumpHealth?: Record<PumpId, number>;
 }
 
 export interface Scenario {

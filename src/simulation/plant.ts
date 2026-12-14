@@ -193,16 +193,17 @@ export function computePumpStates(
   feederStates: Record<FeederId, FeederRuntimeState>,
   sumps?: Record<string, SumpRuntimeState>,
   assumptions: Assumptions = DEFAULT_ASSUMPTIONS,
+  baseHealth?: Record<PumpId, number>,
 ): Record<PumpId, PumpRuntimeState> {
   let cache = dutyCache.get(mine);
   if (!cache) { cache = new Map(); dutyCache.set(mine, cache); }
-  const key = JSON.stringify([overrides.pumpOverrides, overrides.engineering, feederStates, mine.sumps.map(s => sumps?.[s.id]?.levelM)]);
+  const key = JSON.stringify([overrides.pumpOverrides, overrides.engineering, feederStates, mine.sumps.map(s => sumps?.[s.id]?.levelM), baseHealth ?? null, assumptions.pumpDegradedHealthThreshold]);
   const cached = cache.get(key);
   if (cached) return copyDuties(cached);
   const result: Record<PumpId, PumpRuntimeState> = {};
 
   const curves = (pump: Pump): CurvePump => ({ ratedFlowM3h: pump.ratedFlowM3h,
-    ratedHeadM: pump.ratedHeadM, health: overrides.pumpOverrides[pump.id]?.health ?? pump.health,
+    ratedHeadM: pump.ratedHeadM, health: overrides.pumpOverrides[pump.id]?.health ?? baseHealth?.[pump.id] ?? pump.health,
     efficiency: overrides.pumpOverrides[pump.id]?.efficiency ?? pump.efficiency,
     speedRatio: overrides.pumpOverrides[pump.id]?.speedRatio ?? 1,
     curveScale: overrides.pumpOverrides[pump.id]?.curveScale ?? 1,
@@ -244,6 +245,7 @@ export function computePumpStates(
     }
     const flows = stationPumpFlows(effectiveCurves, pipe, solved);
     station.forEach(pump => {
+      const effHealth = overrides.pumpOverrides[pump.id]?.health ?? baseHealth?.[pump.id] ?? pump.health;
       const mode = overrides.pumpOverrides[pump.id]?.mode ?? pump.mode;
       const index = active.findIndex(p => p.id === pump.id);
       const feeder = feederStates[pump.feederId];
@@ -259,9 +261,9 @@ export function computePumpStates(
         ...individualPower } : { ...solo, flowM3h: 0, electricalPowerKw: 0, hydraulicPowerKw: 0 };
       const status = !installed || mode === 'maintenance' || mode === 'stopped' ? 'offline' : !powered ? 'blocked'
         : mode === 'standby' ? 'standby' : solved.status !== 'solved' ? 'blocked'
-        : (overrides.pumpOverrides[pump.id]?.health ?? pump.health) < assumptions.pumpDegradedHealthThreshold ? 'degraded' : 'operational';
+        : effHealth < assumptions.pumpDegradedHealthThreshold ? 'degraded' : 'operational';
       result[pump.id] = { mode, flowM3h: flow, dischargeContributionM3h: pipe.configuration === 'series' ? (index === 0 ? flow : 0) : flow,
-        condition: overrides.pumpOverrides[pump.id]?.health ?? pump.health,
+        condition: effHealth,
         availableFlowM3h: powered && mode !== 'maintenance' && mode !== 'stopped' ? (index >= 0 ? flow : solo.flowM3h) : 0,
         powerKw: hydraulic.electricalPowerKw, hydraulic, powered,
         unavailable: !powered || mode === 'maintenance' || mode === 'stopped', status,

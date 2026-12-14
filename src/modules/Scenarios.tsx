@@ -264,6 +264,16 @@ export function Scenarios() {
                   onChange={(value) => setAssumption('restartRampHours', value)}
                 />
                 <Range
+                  label="Pump degradation / operating hour"
+                  min={0}
+                  max={0.01}
+                  step={0.0001}
+                  value={assumptions.pumpDegradationPerHour}
+                  disabled={!editable}
+                  format={(value) => value.toFixed(4)}
+                  onChange={(value) => setAssumption('pumpDegradationPerHour', value)}
+                />
+                <Range
                   label="Forecast horizon"
                   min={6}
                   max={72}

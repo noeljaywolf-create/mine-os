@@ -45,10 +45,12 @@ export function patchedScenario(scenario: Scenario, patch: Partial<ScenarioOverr
   overrides.assumptions = { ...overrides.assumptions, ...patch.assumptions };
   return { ...scenario, overrides };
 }
+/** Study projections sample at this step (the recovery-criteria gap bound); live/forecast paths keep the configured step. */
+const STUDY_STEP_SEC = 300;
 export function evaluateStrategy(ctx: EngineContext, scenario: Scenario, start: WorldState, strategy: Strategy, hours = 6) {
   const candidate = patchedScenario(scenario, strategy.patch);
   const initial = recomputeWorld(ctx, candidate, start);
-  const frames = projectWorld(ctx, candidate, initial, hours);
+  const frames = projectWorld(ctx, candidate, initial, hours, Math.max(ctx.assumptions.timeStepSeconds, STUDY_STEP_SEC));
   const end = frames[frames.length - 1];
   const violations: string[] = [];
   const e = candidate.overrides.engineering ?? {};

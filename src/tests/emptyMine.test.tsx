@@ -161,6 +161,17 @@ describe('battery SOC modelling', () => {
     expect(next.batteryChargeKwh!).toBeLessThan(480);
   });
 
+  it('integrates configured pump degradation over wet operating time', () => {
+    const scenario = createBaseline(0);
+    const world = createWorld(ctx, scenario, 0);
+    const fast = { ...ctx, assumptions: { ...DEFAULT_ASSUMPTIONS, pumpDegradationPerHour: 0.36 } };
+    const next = stepWorld(fast, scenario, world, 60).world;
+    expect(next.pumpHealth!['pmp-201']).toBeLessThan(world.pumpHealth!['pmp-201']);
+    expect(next.pumpHealth!['pmp-201']).toBeGreaterThan(0);
+    const still = stepWorld({ ...ctx, assumptions: { ...DEFAULT_ASSUMPTIONS, pumpDegradationPerHour: 0 } }, scenario, world, 60).world;
+    expect(still.pumpHealth!['pmp-201']).toBeCloseTo(world.pumpHealth!['pmp-201']);
+  });
+
   it('does not discharge the battery while utility is available', () => {
     const baseline = createBaseline(0);
     const world = createWorld(ctx, baseline, 0);

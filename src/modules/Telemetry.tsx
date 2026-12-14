@@ -23,8 +23,28 @@ import { formatDuration, formatTimestamp } from '../domain/units';
 
 type SavedProfile = { id: string; name: string; gatewayUrl: string; createdAtMs: number };
 const PROFILES_KEY = 'mineos.connectionProfiles';
+/**
+ * Gateway URLs must never persist credentials in browser storage or exports.
+ * Strips userinfo and redacts secret-looking query parameters. The live
+ * session keeps the full URL in memory only; users re-enter secrets per session.
+ */
+export function redactUrlForStorage(raw: string): string {
+  try {
+    const u = new URL(raw);
+    u.username = '';
+    u.password = '';
+    for (const key of [...u.searchParams.keys()]) {
+      if (/token|secret|password|passwd|api[-_]?key|auth/i.test(key)) u.searchParams.set(key, 'REDACTED');
+    }
+    return u.toString();
+  } catch {
+    return raw.replace(/\/\/[^/@\s]+@/, '//');
+  }
+}
 function loadProfiles(): SavedProfile[] { try { return JSON.parse(localStorage.getItem(PROFILES_KEY) || '[]'); } catch { return []; } }
-function saveProfiles(p: SavedProfile[]) { try { localStorage.setItem(PROFILES_KEY, JSON.stringify(p)); } catch {} }
+function saveProfiles(p: SavedProfile[]) {
+  try { localStorage.setItem(PROFILES_KEY, JSON.stringify(p.map((x) => ({ ...x, gatewayUrl: redactUrlForStorage(x.gatewayUrl) })))); } catch {}
+}
 
 const CONNECTORS = [
   { id: 'historian-opcua', name: 'Historian / OPC-UA', direction: 'read', status: 'pluggable', contract: 'Read-only subscription/export mapping to canonical tags (timestamp, quality, unit).', requirement: 'Network path/credentials, tag allow-list, read-only service account.' },
@@ -55,7 +75,7 @@ export function Telemetry() {
   const [probing, setProbing] = useState(false);
   const [profiles, setProfiles] = useState<SavedProfile[]>(() => loadProfiles());
   const [profileName, setProfileName] = useState('');
-  useEffect(() => { try { if (gatewayUrl) localStorage.setItem('mineos.lastGateway', gatewayUrl); } catch {} }, [gatewayUrl]);
+  useEffect(() => { try { if (gatewayUrl) localStorage.setItem('mineos.lastGateway', redactUrlForStorage(gatewayUrl)); } catch {} }, [gatewayUrl]);
   const [kind, setKind] = useState<'all' | string>('all');
   const [freshness, setFreshness] = useState<'all' | string>('all');
   const [showContract, setShowContract] = useState(false);
@@ -146,7 +166,7 @@ export function Telemetry() {
       generatedAt: new Date().toISOString(),
       site: { id: mine.id, name: mine.name },
       mode: pilot.mode,
-      gatewayUrl: pilot.gatewayUrl,
+      gatewayUrl: pilot.gatewayUrl ? redactUrlForStorage(pilot.gatewayUrl) : pilot.gatewayUrl,
       scenario: { id: scenario.id, name: scenario.name },
       clock: { epochMs: clock.epochMs, elapsedSec: clock.elapsedSec },
       kpis: { sensors: mine.sensors.length, live: sensors.filter(s => derived.sensorStates[s.id]?.freshness === 'live').length, stale: sensors.filter(s => ['stale','expired'].includes(derived.sensorStates[s.id]?.freshness ?? '')).length, incidents: incidents.length, alertsActive: alertEvents.filter(a=>!a.acknowledged).length, alertsTotal: alertEvents.length },
@@ -283,7 +303,7 @@ export function Telemetry() {
 
           {backtest && (
             <Panel>
-              <PanelTitle right={<Badge tone="blue">backtest / evidence</Badge>}>Predicted vs observed (pilot)</PanelTitle>
+              <PanelTitle right={<><Badge tone="amber">uncalibrated</Badge><Badge tone="blue">backtest / evidence</Badge></>}>Predicted vs observed (pilot)</PanelTitle>
               <div className="px-3 py-2 text-2xs text-ink-400">
                 Window: {backtest.startMs ? formatTimestamp(backtest.startMs) : '�?"'} �+' {backtest.endMs ? formatTimestamp(backtest.endMs) : '�?"'} · Samples: {backtest.samples} · MAE (where comparable): {backtest.mae == null ? 'n/a' : backtest.mae.toFixed(3)}
               </div>
@@ -402,7 +422,7 @@ export function Telemetry() {
                   )}
                 </div>
               </div>
-              {pilot.lastError && <div className="text-signal-red">{pilot.lastError}</div>}
+              {pilot.lastError && <div className="text-signal-red">{pilot.lastError}{pilot.gatewayFailures > 1 ? ` · attempt ${pilot.gatewayFailures}, retrying with backoff` : ''}</div>}
               {pilot.dataset && <div className="font-mono text-[9px] text-ink-500">Loaded: {pilot.dataset.sourceFiles.join(', ')} · {pilot.dataset.samples.length} samples</div>}
               {pilot.gatewayUrl && <div className="font-mono text-[9px] text-ink-500">Gateway: {pilot.gatewayUrl}</div>}
             </div>

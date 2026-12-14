@@ -52,6 +52,17 @@ export function Governance() {
   const controlIntents = useMineStore((s) => s.controlIntents);
   const dispatchControlIntent = useMineStore((s) => s.dispatchControlIntent);
   const pilot = useMineStore((s) => s.pilot);
+  const replayActive = useMineStore((s) => s.replayActive);
+  const eng = scenario.overrides.engineering ?? {};
+  const readiness: Array<{ label: string; state: 'pass' | 'blocked' | 'gap'; detail: string }> = [
+    { label: 'Gateway configured', state: pilot.gatewayUrl ? 'pass' : 'blocked', detail: pilot.gatewayUrl ? pilot.gatewayUrl : 'No gateway URL — intents would only queue locally, never dispatch' },
+    { label: 'Gateway reachable (last poll)', state: !pilot.gatewayUrl ? 'blocked' : pilot.lastError ? 'gap' : 'pass', detail: pilot.lastError ? `Last poll failed (${pilot.gatewayFailures} attempt(s), retrying with backoff): ${pilot.lastError}` : pilot.gatewayUrl ? 'No poll error recorded' : 'Connect a gateway on the Integrations page' },
+    { label: 'Operational mode', state: operatingMode === 'operational' ? 'pass' : 'blocked', detail: operatingMode === 'operational' ? 'Control intents may dispatch to the configured gateway' : 'Test/read-only: dispatch is blocked and recorded as blocked-test-mode' },
+    { label: 'Per-role dispatch restriction', state: 'gap', detail: 'Not enforced in this demo build — dispatchControlIntent does not check role capability. Enterprise deployment must gate it server-side with real IAM' },
+    { label: 'Simulated edits allowed (not replay)', state: replayActive ? 'blocked' : 'pass', detail: replayActive ? 'Replay is read-only: leave replay to apply simulated controls' : 'Live scenario: simulated controls apply' },
+    { label: 'Editable scenario (not baseline)', state: scenario.isBaseline ? 'blocked' : 'pass', detail: scenario.isBaseline ? 'Baseline is immutable — branch the scenario for simulated controls' : 'Branch scenario: simulated controls apply' },
+    { label: 'Backup switching prerequisites', state: eng.switchingApproved && eng.electricalRedundancy && eng.generatorAvailable !== false ? 'pass' : 'blocked', detail: eng.switchingApproved && eng.electricalRedundancy && eng.generatorAvailable !== false ? 'Approved switching + independent path + generator available' : 'Needs switching approval + independent path + generator available (Energy / Engineering Lab)' },
+  ];
   const now = formatTimestamp(run.world.clock.epochMs + run.world.clock.elapsedSec * 1000);
 
   return (
@@ -100,6 +111,24 @@ export function Governance() {
                   </TableShell>
                 </div>
               )}
+            </div>
+          </Panel>
+
+          <Panel>
+            <PanelTitle right={<ShieldCheck size={12} className="text-signal-green" />}>Real-control readiness checklist (live)</PanelTitle>
+            <div className="divide-y divide-[color:var(--hairline)]">
+              {readiness.map((item) => (
+                <div key={item.label} className="flex items-start gap-2 px-3 py-2">
+                  <Badge tone={item.state === 'pass' ? 'green' : item.state === 'gap' ? 'amber' : 'red'}>{item.state === 'pass' ? 'ready' : item.state === 'gap' ? 'gap' : 'blocked'}</Badge>
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-medium text-ink-100">{item.label}</div>
+                    <div className="text-[10.5px] leading-relaxed text-ink-400">{item.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-[color:var(--hairline)] px-3 py-2 text-[10px] leading-relaxed text-ink-500">
+              Computed from live store state — actual dispatch gates in code, not aspirations. “Blocked” items fail closed.
             </div>
           </Panel>
 

@@ -35,7 +35,19 @@ const SPEEDS = [1, 4, 16, 60];
 
 type AuthSession = { name: string; role: UserRole; signedInAt: number };
 const AUTH_KEY = 'mineos.auth';
-function loadAuth(): AuthSession | null { try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch { return null; } }
+/** Demo session lifetime: expired sessions must sign in again (not enterprise auth). */
+const SESSION_MAX_MS = 12 * 3600 * 1000;
+function loadAuth(): AuthSession | null {
+  try {
+    const session = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null') as AuthSession | null;
+    if (!session) return null;
+    if (!Number.isFinite(session.signedInAt) || Date.now() - session.signedInAt > SESSION_MAX_MS) {
+      localStorage.removeItem(AUTH_KEY);
+      return null;
+    }
+    return session;
+  } catch { return null; }
+}
 
 export function AppShell() {
   const location = useLocation();

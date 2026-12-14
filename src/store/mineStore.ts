@@ -86,7 +86,7 @@ export interface ControlIntent {
   detail?: string;
 }
 
-let gatewayPoller: ReturnType<typeof setInterval> | null = null;
+let gatewayPoller: ReturnType<typeof setTimeout> | null = null;
 let gatewayAdapter: GatewayHttpAdapter | null = null;
 
 const DEMO_DATA_KEY = 'mineos.demoDataEnabled';
@@ -147,6 +147,7 @@ function buildSyntheticCore() {
       replayAtMs: null as number | null,
       replayEndMs: null as number | null,
       lastError: null as string | null,
+      gatewayFailures: 0,
       gatewayUrl: null as string | null,
       liveObservations: null as Record<string, { sensorId: string; epochMs: number; value: number; quality: number; unit: string }> | null,
     },
@@ -181,6 +182,7 @@ function buildEmptyCore(nowMs = Date.now()) {
       replayAtMs: null as number | null,
       replayEndMs: null as number | null,
       lastError: null as string | null,
+      gatewayFailures: 0,
       gatewayUrl: null as string | null,
       liveObservations: null as Record<string, { sensorId: string; epochMs: number; value: number; quality: number; unit: string }> | null,
     },
@@ -262,6 +264,7 @@ export interface MineState {
     replayAtMs: number | null;
     replayEndMs: number | null;
     lastError: string | null;
+    gatewayFailures: number;
     gatewayUrl: string | null;
     liveObservations: Record<string, { sensorId: string; epochMs: number; value: number; quality: number; unit: string }> | null;
   };
@@ -770,7 +773,7 @@ export const useMineStore = create<MineState>((set, get) => {
           mine, graph, baseAssumptions, demoEpochMs: startMs, scenarios, activeScenarioId: baseline.id, runs,
           running: false, replayActive: false, replayIndex: 0,
           selection: { assetId: null, incidentId: null, sumpId: null },
-          pilot: { mode: 'pilot-replay' as const, dataset, replayAtMs: startMs, replayEndMs: endMs, lastError: null, gatewayUrl: null, liveObservations: null },
+          pilot: { mode: 'pilot-replay' as const, dataset, replayAtMs: startMs, replayEndMs: endMs, lastError: null, gatewayFailures: 0, gatewayUrl: null, liveObservations: null },
           activity: [...get().activity, { id: uid('act'), atMs: Date.now(), atSimSec: 0, actor: get().actorName, role: roleName(get().role), kind: 'scenario' as const, summary: `Loaded pilot dataset: ${dataset.config.site.name} (${dataset.samples.length} samples)`, refs: [baseline.id] }].slice(-300),
           toasts: [...get().toasts, { id: uid('toast'), kind: 'success' as const, title: 'Pilot dataset loaded', message: `${dataset.config.site.name}: ${dataset.samples.length} samples, ${dataset.config.sensors.length} mapped sensors.`, atMs: Date.now() }].slice(-4),
         });
@@ -782,7 +785,7 @@ export const useMineStore = create<MineState>((set, get) => {
       }
     },
     unloadPilot: () => {
-      if (gatewayPoller) { clearInterval(gatewayPoller); gatewayPoller = null; }
+      if (gatewayPoller) { clearTimeout(gatewayPoller); gatewayPoller = null; }
       gatewayAdapter = null;
       const demoEnabled = get().demoDataEnabled;
       const core = demoEnabled ? buildSyntheticCore() : buildEmptyCore();
@@ -837,7 +840,7 @@ export const useMineStore = create<MineState>((set, get) => {
     connectGateway: async ({ gatewayUrl, config }) => {
       try {
         const url = GatewayHttpAdapter.normalizeUrl(gatewayUrl);
-        if (gatewayPoller) { clearInterval(gatewayPoller); gatewayPoller = null; }
+        if (gatewayPoller) { clearTimeout(gatewayPoller); gatewayPoller = null; }
         const mappings = config?.sensors ?? get().pilot.dataset?.config.sensors ?? [];
         gatewayAdapter = new GatewayHttpAdapter({ gatewayUrl: url, mappings, autoMap: mappings.length === 0 });
         // Probe first for fast, clear feedback; auto-map from catalog if available
@@ -861,11 +864,26 @@ export const useMineStore = create<MineState>((set, get) => {
           set({ mine, graph, runs: { ...state.runs, [state.activeScenarioId]: { ...run, world: nextWorld } }, pilot: { ...state.pilot, mode: 'live-gateway', gatewayUrl: url, lastError: null, liveObservations: obs }, alertEvents: alertsEval.alertEvents, toasts: alertsEval.toasts });
         };
         // initial fetch
-        try { apply(await gatewayAdapter.getSamples(ids.length ? ids : [])); } catch (e) { /* will retry */ }
-        gatewayPoller = setInterval(async () => {
-          try { if (gatewayAdapter) apply(await gatewayAdapter.getSamples(get().mine.sensors.map(s=>s.id))); }
-          catch (e) { const msg = e instanceof Error ? e.message : String(e); set(s => ({ pilot: { ...s.pilot, lastError: msg } })); }
-        }, 5000);
+        try { apply(await gatewayAdapter.getSamples(ids.length ? ids : [])); } catch (e) { /* will retry with backoff */ }
+        // Poll with exponential backoff on failure (5s -> 60s cap); the
+        // failure count is surfaced in pilot state for the Integrations page.
+        let pollFailures = 0;
+        const schedulePoll = (delayMs: number) => {
+          gatewayPoller = setTimeout(async () => {
+            if (!gatewayAdapter) return;
+            try {
+              apply(await gatewayAdapter.getSamples(get().mine.sensors.map(s => s.id)));
+              if (pollFailures > 0) { pollFailures = 0; set(s => ({ pilot: { ...s.pilot, lastError: null, gatewayFailures: 0 } })); }
+              schedulePoll(5000);
+            } catch (e) {
+              pollFailures++;
+              const msg = e instanceof Error ? e.message : String(e);
+              set(s => ({ pilot: { ...s.pilot, lastError: msg, gatewayFailures: pollFailures } }));
+              schedulePoll(Math.min(60000, 5000 * 2 ** pollFailures));
+            }
+          }, delayMs);
+        };
+        schedulePoll(5000);
         set(s => ({ pilot: { ...s.pilot, mode: 'live-gateway' as const, gatewayUrl: url, lastError: null, liveObservations: s.pilot.liveObservations }, ...(config ? { selection: { assetId: null, incidentId: null, sumpId: null }, baseAssumptions: mergeAssumptions(DEFAULT_ASSUMPTIONS, siteAssumptionsFromConfig(config)) } : {}) }));
         return { ok: true, message: `Connected to gateway ${url}${probe.sensors?.length ? ` Â· ${probe.sensors.length} sensors detected` : ''}` };
       } catch (e) {
@@ -875,15 +893,15 @@ export const useMineStore = create<MineState>((set, get) => {
       }
     },
     disconnectGateway: () => {
-      if (gatewayPoller) { clearInterval(gatewayPoller); gatewayPoller = null; }
+      if (gatewayPoller) { clearTimeout(gatewayPoller); gatewayPoller = null; }
       gatewayAdapter = null;
       const state = get();
       if (state.pilot.dataset) {
-        set(s => ({ pilot: { ...s.pilot, mode: 'pilot-replay', gatewayUrl: null, liveObservations: null, lastError: null } }));
+        set(s => ({ pilot: { ...s.pilot, mode: 'pilot-replay', gatewayUrl: null, liveObservations: null, lastError: null, gatewayFailures: 0 } }));
         return { ok: true, message: 'Gateway disconnected. Returned to pilot replay.' };
       }
       if (state.demoDataEnabled) {
-        set(s => ({ pilot: { ...s.pilot, mode: 'synthetic', gatewayUrl: null, liveObservations: null, lastError: null } }));
+        set(s => ({ pilot: { ...s.pilot, mode: 'synthetic', gatewayUrl: null, liveObservations: null, lastError: null, gatewayFailures: 0 } }));
         return { ok: true, message: 'Gateway disconnected.' };
       }
       // Demo disabled and no dataset: go to empty (no fake data)

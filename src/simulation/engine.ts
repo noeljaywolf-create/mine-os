@@ -112,7 +112,7 @@ export function deriveState(
   const overrides = effectiveOverrides(scenario, ctx.assumptions);
 
   const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec, world.batteryChargeKwh, ctx.assumptions.timeStepSeconds);
-  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions);
+  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions, world.pumpHealth);
   for (const pump of mine.pumps) {
     pumpStates[pump.id].energyKwh = world.pumps[pump.id]?.energyKwh ?? 0;
     pumpStates[pump.id].energyCostUSD = world.pumps[pump.id]?.energyCostUSD ?? 0;
@@ -217,12 +217,15 @@ export function createWorld(ctx: EngineContext, scenario: Scenario, epochMs: num
   const initialBatteryChargeKwh = batteryConfig
     ? Math.max(0, Math.min(batteryConfig.energyCapacityKwh, batteryConfig.initialChargeKwh ?? batteryConfig.energyCapacityKwh))
     : undefined;
+  const initialPumpHealth: Record<string, number> = Object.fromEntries(
+    mine.pumps.map((p) => [p.id, overrides.pumpOverrides[p.id]?.health ?? p.health]),
+  );
   const sumps: Record<string, SumpRuntimeState> = {};
   for (const sump of mine.sumps) {
     const geometry = effectiveSump(sump, overrides);
     const initialVolume =
       overrides.sumpOverrides[sump.id]?.volumeM3 ?? geometry.capacityM3 * sump.initialFillRatio;
-    const outflow = sumpOutflowM3h(mine, computePumpStates(mine, overrides, computeFeederStates(mine, overrides, 0, initialBatteryChargeKwh, ctx.assumptions.timeStepSeconds), undefined, ctx.assumptions), sump.id);
+    const outflow = sumpOutflowM3h(mine, computePumpStates(mine, overrides, computeFeederStates(mine, overrides, 0, initialBatteryChargeKwh, ctx.assumptions.timeStepSeconds), undefined, ctx.assumptions, initialPumpHealth), sump.id);
     const inflow = computeSumpInflowM3h(
       sump,
       overrides,
@@ -255,6 +258,7 @@ export function createWorld(ctx: EngineContext, scenario: Scenario, epochMs: num
     history: [],
     step: 0,
     batteryChargeKwh: initialBatteryChargeKwh,
+    pumpHealth: initialPumpHealth,
   };
 
   const derived = deriveState(ctx, scenario, world);
@@ -297,7 +301,9 @@ export function stepWorld(
 
   if (!Number.isFinite(dtSec) || dtSec <= 0 || dtSec > 300) throw new Error('Engine timestep must be in (0,300] seconds.');
   const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec, world.batteryChargeKwh, dtSec);
-  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions);
+  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions, world.pumpHealth);
+  const nextPumpHealth: Record<string, number> = { ...(world.pumpHealth ?? {}) };
+  for (const p of mine.pumps) nextPumpHealth[p.id] ??= pumpStates[p.id]?.condition ?? p.health;
 
   // ------------------------------------------------------------ water balance
   const externalInflows: Record<string, number> = {};
@@ -319,6 +325,9 @@ export function stepWorld(
     state.averageInputPowerKw = state.powerKw * wetFraction;
     state.energyKwh = (world.pumps[pump.id]?.energyKwh ?? 0) + state.powerKw * wetFraction * dtSec / 3600;
     state.energyCostUSD = (world.pumps[pump.id]?.energyCostUSD ?? 0) + state.powerKw * wetFraction * dtSec / 3600 * ctx.assumptions.energyTariffUSDPerKwh;
+    // Configured degradation accumulates only over wet operating time.
+    const decay = ctx.assumptions.pumpDegradationPerHour * (dtSec / 3600) * wetFraction;
+    if (decay > 0) nextPumpHealth[pump.id] = Math.max(0, Math.min(1, (nextPumpHealth[pump.id] ?? pump.health) - decay));
   }
   for (const sump of mine.sumps) {
     const previous = world.sumps[sump.id];
@@ -469,6 +478,7 @@ export function stepWorld(
     const chargedKwh = Math.min(battery.capacityKw, surplusKw) * dtSec / 3600;
     nextWorld.batteryChargeKwh = Math.max(0, Math.min(battery.energyCapacityKwh, charge - dischargedKwh + chargedKwh));
   }
+  nextWorld.pumpHealth = nextPumpHealth;
 
   // Left-endpoint production integration: no whole-step loss before a constraint takes effect.
   const plannedTph = productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions) ? mine.plant.designRateTph : 0;

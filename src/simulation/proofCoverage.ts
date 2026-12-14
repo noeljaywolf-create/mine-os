@@ -16,7 +16,7 @@ export const ANALYSIS_PROOFS = [
 const NUMERIC_FIELDS = {
   pumps: ['deliveredFlowM3h', 'averageInputPowerKw', 'energyCostUSD', 'condition', 'dischargeContributionM3h', 'energyKwh', 'flowM3h', 'availableFlowM3h', 'powerKw', 'dutyFactor'],
   sumps: ['volumeM3', 'levelM', 'inflowM3h', 'outflowM3h', 'fillRatio', 'secondsToCritical'],
-  feeders: ['servicesAllocatedKw', 'allocatedKw', 'availableKw', 'connectedLoadKw', 'capacityKva', 'supplyRatio'],
+  feeders: ['servicesAllocatedKw', 'allocatedKw', 'availableKw', 'batteryAllocatedKw', 'connectedLoadKw', 'capacityKva', 'supplyRatio'],
   zones: ['recoveryRatio', 'rateTph', 'operatingRatio', 'lostHours', 'lostTonnes', 'lostValueUSD'],
   assets: ['effectiveness', 'confidence'],
   sensors: ['lastValue', 'ageSec', 'confidence'],
@@ -44,7 +44,7 @@ export function proofCoverage(mine: MineDefinition, scenario: Scenario, world: W
       if (typeof value === 'number' && !fields.includes(key)) uncoveredNumericFields.push(`${group}.${id}.${key}`);
     }
   }
-  for (const [key, value] of Object.entries(world)) if (typeof value === 'number' && !['step', 'oreBufferTonnes', 'plantProcessedTonnes', 'deferredTonnes', 'permanentLostTonnes'].includes(key)) uncoveredNumericFields.push(`world.${key}`);
+  for (const [key, value] of Object.entries(world)) if (typeof value === 'number' && !['step', 'oreBufferTonnes', 'plantProcessedTonnes', 'deferredTonnes', 'permanentLostTonnes', 'batteryChargeKwh'].includes(key)) uncoveredNumericFields.push(`world.${key}`);
   const nested: Array<[string, object | undefined, string[]]> = [
     ['waterLedger', world.waterLedger, ['durationSec', 'initialM3', 'finalM3', 'externalInM3', 'externalOutM3', 'overflowM3', 'residualM3']],
     ['waterTotals', world.waterTotals, ['initialM3', 'externalInM3', 'externalOutM3', 'overflowM3', 'residualM3']],
