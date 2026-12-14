@@ -490,13 +490,13 @@ export function Scenarios() {
       >
         <div className="space-y-2">
           <Field label="Name">
-            <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Feeder 02 trip during wet shift" />
+            <TextInput value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Feeder trip during wet shift" />
           </Field>
           <Field label="Description">
             <TextInput value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Short context for the branch" />
           </Field>
           <Field label="Hypothesis" hint="State the engineering question. This becomes the branch's audit header.">
-            <TextArea rows={3} value={hypothesis} onChange={(event) => setHypothesis(event.target.value)} placeholder="If F-02 trips while S-201 inflow is 1.4×, does the zone flood before standby pumping can be dispatched?" />
+            <TextArea rows={3} value={hypothesis} onChange={(event) => setHypothesis(event.target.value)} placeholder="If the primary feeder trips while primary-sump inflow is 1.4×, does the zone flood before standby pumping can be dispatched?" />
           </Field>
         </div>
       </Dialog>

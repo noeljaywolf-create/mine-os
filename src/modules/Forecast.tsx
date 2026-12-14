@@ -23,6 +23,7 @@ import { useMineStore } from '../store/mineStore';
 import { formatDurationHours, formatLevel } from '../domain/units';
 import { EngineeringBasis } from '../components/EngineeringBasis';
 import { NoDataState } from '../components/NoDataState';
+import { primarySump } from '../domain/siteRoles';
 import { forecastBasis } from '../simulation/analysisEvidence';
 
 export function Forecast() {
@@ -32,7 +33,8 @@ export function Forecast() {
   const assumptions = useAssumptions();
   const run = useRun();
   const selectAsset = useMineStore((s) => s.selectAsset);
-  const [sumpId, setSumpId] = useState(mine.sumps[1]?.id ?? mine.sumps[0]?.id ?? '');
+  const selectedSumpId = useMineStore((s) => s.selection.sumpId);
+  const [sumpId, setSumpId] = useState(selectedSumpId ?? primarySump(mine)?.id ?? mine.sumps[0]?.id ?? '');
 
   const sump = mine.sumps.find((item) => item.id === sumpId) ?? mine.sumps[0];
   const forecast = sump ? forecasts[sump.id] : undefined;
@@ -54,7 +56,7 @@ export function Forecast() {
   const heatmapData: Array<[number, number, number]> = [];
   analytics.sensitivity.forEach((point, x) => {
     point.sumps.forEach((row, y) => {
-      heatmapData.push([x, y, row.timeToCriticalHours == null ? 0 : Math.min(72, row.timeToCriticalHours)]);
+      heatmapData.push([x, y, row.timeToCriticalHours == null ? 0 : Math.min(assumptions.forecastHorizonHours, row.timeToCriticalHours)]);
     });
   });
 
@@ -218,7 +220,7 @@ export function Forecast() {
 
       <div className="mt-2 grid gap-2 xl:grid-cols-[1.2fr_1fr]">
         <Panel>
-          <PanelTitle right={<span className="font-mono text-[9px] text-ink-500">hours to critical · capped at 72 h</span>}>
+          <PanelTitle right={<span className="font-mono text-[9px] text-ink-500">hours to critical · capped at configured horizon ({assumptions.forecastHorizonHours} h)</span>}>
             Inflow sensitivity
           </PanelTitle>
           {heatmapData.length === 0 ? (
@@ -229,7 +231,7 @@ export function Forecast() {
                 xLabels={analytics.sensitivity.map((point) => point.label)}
                 yLabels={analytics.sensitivity[0].sumps.map((row) => row.sumpName.replace(' Sump ', ' '))}
                 data={heatmapData}
-                max={72}
+                max={assumptions.forecastHorizonHours}
                 unit="h to critical"
                 height={220}
               />

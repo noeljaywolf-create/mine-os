@@ -119,7 +119,7 @@ function makeEmptyMine(): MineDefinition {
     sensors: [],
     assets: [],
     dependencies: [],
-    plant: { id: 'plant-none', name: 'No plant', designRateTph: 0, criticalSharePct: 100, levelId: '', twinPosition: { x: 0, y: 0 }, description: '' },
+    plant: { id: 'empty-plant', name: 'No plant', designRateTph: 0, criticalSharePct: 100, levelId: '', twinPosition: { x: 0, y: 0 }, description: '' },
     orebodyOutline: [],
     surfaceFacilities: [],
   };
@@ -454,6 +454,15 @@ function logActivity(
   ].slice(-300);
 }
 
+/** Typed site assumptions from a pilot config: only known numeric Assumption keys survive. */
+function siteAssumptionsFromConfig(config: { assumptions?: Record<string, number> } | null | undefined): Partial<Assumptions> {
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(config?.assumptions ?? {})) {
+    if (key in DEFAULT_ASSUMPTIONS && Number.isFinite(value)) out[key] = value;
+  }
+  return out as Partial<Assumptions>;
+}
+
 function pilotObservations(state: MineState, epochMs: number): Record<string, any> | undefined {
   const ds = state.pilot.dataset;
   if (state.pilot.mode === 'live-gateway' && state.pilot.liveObservations) return state.pilot.liveObservations;
@@ -749,7 +758,7 @@ export const useMineStore = create<MineState>((set, get) => {
         const endMs = dataset.samples[dataset.samples.length - 1]?.epochMs ?? startMs;
         const baseline = { ...createBaseline(startMs), name: `Pilot: ${dataset.config.site.name}`, description: dataset.config.site.description || 'Pilot replay scenario', isBaseline: false };
         const scenarios = [baseline, ...buildLibrary(baseline, mine, startMs)];
-        const baseAssumptions = { ...DEFAULT_ASSUMPTIONS };
+        const baseAssumptions = mergeAssumptions(DEFAULT_ASSUMPTIONS, siteAssumptionsFromConfig(dataset.config));
         const runs: Record<ScenarioId, ScenarioRun> = {};
         for (const scenario of scenarios) {
           runs[scenario.id] = makeRun({ mine, graph, assumptions: mergeAssumptions(baseAssumptions, scenario.overrides.assumptions) }, scenario, mine);
@@ -857,7 +866,7 @@ export const useMineStore = create<MineState>((set, get) => {
           try { if (gatewayAdapter) apply(await gatewayAdapter.getSamples(get().mine.sensors.map(s=>s.id))); }
           catch (e) { const msg = e instanceof Error ? e.message : String(e); set(s => ({ pilot: { ...s.pilot, lastError: msg } })); }
         }, 5000);
-        set(s => ({ pilot: { ...s.pilot, mode: 'live-gateway' as const, gatewayUrl: url, lastError: null, liveObservations: s.pilot.liveObservations }, ...(config ? { selection: { assetId: null, incidentId: null, sumpId: null } } : {}) }));
+        set(s => ({ pilot: { ...s.pilot, mode: 'live-gateway' as const, gatewayUrl: url, lastError: null, liveObservations: s.pilot.liveObservations }, ...(config ? { selection: { assetId: null, incidentId: null, sumpId: null }, baseAssumptions: mergeAssumptions(DEFAULT_ASSUMPTIONS, siteAssumptionsFromConfig(config)) } : {}) }));
         return { ok: true, message: `Connected to gateway ${url}${probe.sensors?.length ? ` Â· ${probe.sensors.length} sensors detected` : ''}` };
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

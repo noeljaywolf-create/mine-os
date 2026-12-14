@@ -45,7 +45,8 @@ export function Energy() {
     feeder,
     state: derived.feederStates[feeder.id],
     load: derived.feederStates[feeder.id]?.connectedLoadKw ?? 0,
-    capacityKw: feeder.capacityKva * 0.9,
+    capacityKw: mine.assets.find((a) => a.id === feeder.id)?.operatingLimits.maxLoadKw
+      ?? feeder.capacityKva * (feeder.powerFactor ?? mine.electricalSupply?.powerFactor ?? 1),
   }));
 
   const failedFeeders = demandByFeeder.filter((row) => row.state?.supplyRatio < 0.99);

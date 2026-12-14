@@ -114,8 +114,8 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
     drawing = <>
       {wire('utility', `M180 218H${width - 70}M270 176V218`, settings.utilityAvailable !== false)}
       {wire('backup', 'M710 176V218', backup)}
-      {card('utility-boundary', 150, 48, 'Incoming utility / SS-1', '2000 kW source budget', { selectable: false, status: settings.utilityAvailable === false ? 'Unavailable' : 'Available' })}
-      {card('generator-boundary', 590, 48, 'Backup generator', `${settings.backupCapacityKw ?? 250} kW configured capacity`, { selectable: false, status: settings.generatorAvailable === false ? 'Unavailable' : backup ? 'Connection prerequisite set' : 'Disconnected / review needed' })}
+      {card('utility-boundary', 150, 48, mine.electricalSupply?.utilityName ?? 'Utility supply', `${mine.electricalSupply?.utilityCapacityKw ?? 0} kW source budget`, { selectable: false, status: settings.utilityAvailable === false ? 'Unavailable' : 'Available' })}
+      {card('generator-boundary', 590, 48, 'Backup generator', `${settings.backupCapacityKw ?? mine.electricalSupply?.generatorCapacityKw ?? 0} kW configured capacity`, { selectable: false, status: settings.generatorAvailable === false ? 'Unavailable' : backup ? 'Connection prerequisite set' : 'Disconnected / review needed' })}
       {mine.feeders.map((f, i) => {
         const x = 60 + i * 340;
         const pumps = mine.pumps.filter(p => p.feederId === f.id);
@@ -181,7 +181,7 @@ export function EngineeringSchematic({ view, mine, world, selection, related, on
       {wire('processing', `M1270 ${center + H / 2}H1360`, (world.assets[mine.plant.id]?.effectiveness ?? 0) > 0)}
       {mine.zones.map((z, i) => card(z.id, 40, 100 + i * 250, z.name, world.zones[z.id] ? `${world.zones[z.id].rateTph.toFixed(1)} t/h available throughput` : 'State unavailable'))}
       {routes.map((r, i) => card(r.id, 370, 100 + i * 190, r.name, `${(world.materialFlow?.routeFlowsTph[r.id] ?? 0).toFixed(1)} t/h · capacity ${settings.materialRoutes?.[r.id]?.capacityTph ?? r.capacityTph} t/h`, { status: (settings.materialRoutes?.[r.id]?.available ?? r.defaultAvailable) ? r.alternative ? 'Shared alternate enabled' : 'Primary route available' : 'Route unavailable' }))}
-      {card('mat-hoist', 700, center, 'Common hoist / ore handling', `${(world.materialFlow?.totalTph ?? 0).toFixed(1)} t/h routed · capacity ${settings.hoistAvailable === false ? 0 : settings.hoistCapacityTph ?? mine.materialHandling?.hoistCapacityTph ?? 0} t/h`)}
+      {card(mine.materialHandling?.hoistId ?? 'hoist-boundary', 700, center, 'Common hoist / ore handling', `${(world.materialFlow?.totalTph ?? 0).toFixed(1)} t/h routed · capacity ${settings.hoistAvailable === false ? 0 : settings.hoistCapacityTph ?? mine.materialHandling?.hoistCapacityTph ?? 0} t/h`)}
       {card('inventory-boundary', 1030, center, 'Ore buffer', `${(world.oreBufferTonnes ?? 0).toFixed(1)} / ${settings.oreBufferCapacityTonnes ?? mine.materialHandling?.bufferCapacityTonnes ?? 0} t stored`, { selectable: false, status: 'Finite receiving inventory' })}
       {card(mine.plant.id, 1360, center, mine.plant.name, `${(world.deferredTonnes ?? 0).toFixed(1)} t processing deferred`)}
     </>;

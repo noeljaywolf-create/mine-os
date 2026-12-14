@@ -136,7 +136,7 @@ export function DependencyGraph({
     const routeIds = new Set(mine.materialHandling?.routes.map(r => r.id));
     const laneFor = (asset: (typeof mine.assets)[number]) => {
       if (routeIds.has(asset.id)) return 4;
-      if (asset.id === 'mat-hoist') return 5;
+      if (mine.materialHandling?.hoistId && asset.id === mine.materialHandling.hoistId) return 5;
       return ({ feeder: 0, pump: 1, sump: 2, zone: 3, plant: 6, sensor: 7, level: 0, infrastructure: 6 } as const)[asset.kind];
     };
     const rows = Array<number>(8).fill(0);

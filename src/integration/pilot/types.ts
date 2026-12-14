@@ -48,7 +48,8 @@ export const PilotSiteConfigSchema = z.object({
    * MVP keeps this open; loader can merge with a base template.
    */
   mine: z.record(z.unknown()).optional(),
-  assumptions: z.record(z.union([z.number(), z.string(), z.boolean()])).default({}),
+  /** Site-level assumption values (numeric only, keyed by Assumptions field). */
+  assumptions: z.record(z.string(), z.number().finite()).default({}),
 });
 export type PilotSiteConfig = z.infer<typeof PilotSiteConfigSchema>;
 

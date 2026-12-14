@@ -85,7 +85,7 @@ describe('independent evidence and simultaneous fault investigation', () => {
     expect(JSON.stringify(w)).toBe(before);
   });
   it('requires retained closure history to report a delay', () => {
-    const s = patchedScenario(scenario(), CHALLENGES[4].patch);
+    const s = patchedScenario(scenario(), challengeDefinition(CHALLENGES[4].id, 'engineer', MINE).patch);
     const w = createWorld(ctx, s, 0);
     expect(investigate(ctx, s, w, 'pmp-201', ['timeline']).measurements[0].observed).toBeNull();
     expect(() => investigate(ctx, s, w, 'unknown-pump', [])).toThrow('registered pump');
@@ -95,7 +95,7 @@ describe('independent evidence and simultaneous fault investigation', () => {
 describe('reasoning-based training assessment', () => {
   for (const difficulty of ['beginner', 'engineer', 'advanced'] as ChallengeDifficulty[]) for (const item of CHALLENGES) {
     it(`${item.id} / ${difficulty}: requires evidence, quantitative reasoning, an alternative and a verification action`, () => {
-      const c = challengeDefinition(item.id, difficulty);
+      const c = challengeDefinition(item.id, difficulty, MINE);
       const s = patchedScenario(scenario(), c.patch);
       const frames = projectWorld(ctx, s, createWorld(ctx, s, 0), item.id === 'delayed' ? 5 : 1 / 6, 60);
       const w = frames.at(-1)!;

@@ -11,6 +11,8 @@ import type {
   SumpRuntimeState,
 } from '../domain/types';
 import type { MineDefinition } from '../domain/mine';
+import type { Assumptions } from '../domain/types';
+import { DEFAULT_ASSUMPTIONS } from './assumptions';
 import { effectivePipe, powerAtDuty, pumpHead, solveStation, stationPumpFlows, type CurvePump } from './hydraulics';
 
 /**
@@ -26,11 +28,17 @@ import { effectivePipe, powerAtDuty, pumpHead, solveStation, stationPumpFlows, t
  * backbone of the cross-system behaviour in MINE OS.
  */
 
-/** Nominal power factor used to convert kVA to kW for the overload check. */
-const POWER_FACTOR = 0.9;
-
-/** Supply ratio applied to a degraded feeder. */
-const DEGRADED_SUPPLY_RATIO = 0.55;
+/**
+ * Equipment electrical values are site configuration, resolved from the
+ * feeder definition first and then the mine's electrical supply block.
+ * No rating is invented in code: an unconfigured factor is neutral (1).
+ */
+function feederPowerFactor(mine: MineDefinition, feeder: ElectricalFeeder): number {
+  return feeder.powerFactor ?? mine.electricalSupply?.powerFactor ?? 1;
+}
+function feederDegradedRatio(mine: MineDefinition, feeder: ElectricalFeeder): number {
+  return feeder.degradedSupplyRatio ?? mine.electricalSupply?.degradedSupplyRatio ?? 1;
+}
 // Memoised pure numerical solutions, not a second simulation state. Clone on read/write.
 const dutyCache = new WeakMap<MineDefinition, Map<string, Record<PumpId, PumpRuntimeState>>>();
 function copyDuties(states: Record<PumpId, PumpRuntimeState>) {
@@ -38,21 +46,21 @@ function copyDuties(states: Record<PumpId, PumpRuntimeState>) {
     hydraulic: state.hydraulic ? { ...state.hydraulic, warnings: [...state.hydraulic.warnings] } : undefined }]));
 }
 
-export function feederSupplyRatio(feeder: ElectricalFeeder, status: FeederRuntimeState['status']): number {
+export function feederSupplyRatio(feeder: ElectricalFeeder, status: FeederRuntimeState['status'], mine?: MineDefinition): number {
   switch (status) {
     case 'energised':
       break;
     case 'degraded':
-      return DEGRADED_SUPPLY_RATIO;
+      return feeder.degradedSupplyRatio ?? mine?.electricalSupply?.degradedSupplyRatio ?? 1;
     case 'failed':
     case 'isolated':
     case 'maintenance':
       return 0;
   }
-  const usableKw = feeder.capacityKva * POWER_FACTOR;
+  const usableKw = feeder.capacityKva * (feeder.powerFactor ?? mine?.electricalSupply?.powerFactor ?? 1);
   if (feeder.connectedLoadKw <= 0) return 1;
   if (feeder.connectedLoadKw <= usableKw) return 1;
-  return Math.max(0.25, usableKw / feeder.connectedLoadKw);
+  return Math.max(mine?.electricalSupply?.minSupplyRatio ?? 0, usableKw / feeder.connectedLoadKw);
 }
 
 export function computeFeederStates(
@@ -64,26 +72,29 @@ export function computeFeederStates(
   const e = overrides.engineering ?? {};
   const restored = e.restoreAtSec != null && elapsedSec >= e.restoreAtSec;
   const utility = restored || e.utilityAvailable !== false;
-  let backupRemaining = e.backupCapacityKw ?? 250;
-  let sourceRemaining = utility ? 2000 :
-    e.backupConnected && e.generatorAvailable !== false && e.switchingApproved ? (e.backupCapacityKw ?? 250) : 0;
+  const generatorKw = e.backupCapacityKw ?? mine.electricalSupply?.generatorCapacityKw ?? 0;
+  let backupRemaining = generatorKw;
+  let sourceRemaining = utility ? (mine.electricalSupply?.utilityCapacityKw ?? 0) :
+    e.backupConnected && e.generatorAvailable !== false && e.switchingApproved ? generatorKw : 0;
   for (const feeder of mine.feeders) {
     const override = overrides.feederOverrides[feeder.id];
     const requestedStatus = override?.status ?? feeder.status;
     const bypass = e.backupConnected && e.generatorAvailable !== false && e.switchingApproved && e.electricalRedundancy;
     const status = (restored && (requestedStatus === 'failed' || requestedStatus === 'degraded')) || (bypass && requestedStatus === 'failed') ? 'energised' : requestedStatus;
-    const pathCapacity = (status === 'energised' ? 1 : status === 'degraded' ? DEGRADED_SUPPLY_RATIO : 0) * feeder.capacityKva * POWER_FACTOR;
+    const pathCapacity = (status === 'energised' ? 1 : status === 'degraded' ? feederDegradedRatio(mine, feeder) : 0) * feeder.capacityKva * feederPowerFactor(mine, feeder);
     const independentBackup = !restored && bypass && requestedStatus === 'failed';
     const availableKw = Math.min(pathCapacity, sourceRemaining, independentBackup ? backupRemaining : Infinity);
     let remaining = availableKw;
     const pumpBudgetKw: Record<string, number> = {};
-    const active = mine.pumps.filter(p => p.feederId === feeder.id && (p.installed !== false || e.additionalStandby) && (overrides.pumpOverrides[p.id]?.mode ?? p.mode) === 'running');
-    // Critical dewatering loads first, then the illustrative production/services load.
+    const active = mine.pumps.filter(p => p.feederId === feeder.id && (p.installed !== false || e.additionalStandby) && (overrides.pumpOverrides[p.id]?.mode ?? p.mode) === 'running')
+      .slice()
+      .sort((a, b) => (a.loadPriority ?? 0) - (b.loadPriority ?? 0));
+    // Critical dewatering loads first (configured priority order), then services.
     for (const pump of active) {
       pumpBudgetKw[pump.id] = remaining >= pump.powerRequiredKw ? pump.powerRequiredKw : 0;
       remaining -= pumpBudgetKw[pump.id];
     }
-    const servicesDemand = 160 * (e.productionLoadScale ?? 1);
+    const servicesDemand = (feeder.servicesLoadKw ?? 0) * (e.productionLoadScale ?? 1);
     const servicesAllocated = Math.min(remaining, servicesDemand);
     remaining -= servicesAllocated;
     const connectedLoadKw = active.reduce((s, p) => s + p.powerRequiredKw, 0) + servicesDemand;
@@ -111,7 +122,7 @@ export function computeFeederStates(
               ? 'Feeder is out of service for planned work.'
               : status === 'degraded'
                 ? 'Feeder energised at reduced capacity (e.g. partial cable fault).'
-                : feeder.connectedLoadKw > feeder.capacityKva * POWER_FACTOR
+                : feeder.connectedLoadKw > feeder.capacityKva * feederPowerFactor(mine, feeder)
                   ? 'Connected load exceeds usable feeder capacity.'
                   : 'Feeder energised and within capacity.',
     };
@@ -124,6 +135,7 @@ export function computePumpStates(
   overrides: ScenarioOverride,
   feederStates: Record<FeederId, FeederRuntimeState>,
   sumps?: Record<string, SumpRuntimeState>,
+  assumptions: Assumptions = DEFAULT_ASSUMPTIONS,
 ): Record<PumpId, PumpRuntimeState> {
   let cache = dutyCache.get(mine);
   if (!cache) { cache = new Map(); dutyCache.set(mine, cache); }
@@ -136,7 +148,9 @@ export function computePumpStates(
     ratedHeadM: pump.ratedHeadM, health: overrides.pumpOverrides[pump.id]?.health ?? pump.health,
     efficiency: overrides.pumpOverrides[pump.id]?.efficiency ?? pump.efficiency,
     speedRatio: overrides.pumpOverrides[pump.id]?.speedRatio ?? 1,
-    curveScale: overrides.pumpOverrides[pump.id]?.curveScale ?? 1 });
+    curveScale: overrides.pumpOverrides[pump.id]?.curveScale ?? 1,
+    shutoffHeadRatio: pump.shutoffHeadRatio, maxSpeedRatio: pump.maxSpeedRatio,
+    maxFlowRatio: pump.maxFlowRatio, efficiencyFalloff: pump.efficiencyFalloff, minEfficiency: pump.minEfficiency });
   for (const sump of mine.sumps) {
     const station = mine.pumps.filter(p => p.sumpId === sump.id);
     if (!station.length) continue;
@@ -188,7 +202,7 @@ export function computePumpStates(
         ...individualPower } : { ...solo, flowM3h: 0, electricalPowerKw: 0, hydraulicPowerKw: 0 };
       const status = !installed || mode === 'maintenance' || mode === 'stopped' ? 'offline' : !powered ? 'blocked'
         : mode === 'standby' ? 'standby' : solved.status !== 'solved' ? 'blocked'
-        : (overrides.pumpOverrides[pump.id]?.health ?? pump.health) < 0.65 ? 'degraded' : 'operational';
+        : (overrides.pumpOverrides[pump.id]?.health ?? pump.health) < assumptions.pumpDegradedHealthThreshold ? 'degraded' : 'operational';
       result[pump.id] = { mode, flowM3h: flow, dischargeContributionM3h: pipe.configuration === 'series' ? (index === 0 ? flow : 0) : flow,
         condition: overrides.pumpOverrides[pump.id]?.health ?? pump.health,
         availableFlowM3h: powered && mode !== 'maintenance' && mode !== 'stopped' ? (index >= 0 ? flow : solo.flowM3h) : 0,
@@ -258,6 +272,11 @@ export function sumpReserveCapabilityM3h(
     efficiency: overrides?.pumpOverrides?.[p.id]?.efficiency ?? p.efficiency,
     speedRatio: overrides?.pumpOverrides?.[p.id]?.speedRatio ?? 1,
     curveScale: overrides?.pumpOverrides?.[p.id]?.curveScale ?? 1,
+    shutoffHeadRatio: p.shutoffHeadRatio,
+    maxSpeedRatio: p.maxSpeedRatio,
+    maxFlowRatio: p.maxFlowRatio,
+    efficiencyFalloff: p.efficiencyFalloff,
+    minEfficiency: p.minEfficiency,
   }));
 
   const solved = solveStation(curves, pipe);

@@ -19,7 +19,7 @@ export function engineeringRelationships(mine: MineDefinition): EngineeringRelat
     if (station.length > 1) relationships.push({ from: station[0].id, to: station[1].id, kind: 'mechanical', condition: 'In hypothetical series configuration all train units must run; no unmodelled bypass.', evaluator: 'plant.ts' });
   }
   for (const zone of mine.zones) relationships.push({ from: 'scenario-clock', to: zone.id, kind: 'operational-schedule', condition: 'Configured daily shift must be active; no foregone-tonnage accumulation outside planned work.', evaluator: 'production.ts' });
-  for (const route of mine.materialHandling?.routes ?? []) relationships.push({ from: route.id, to: 'mat-hoist', kind: 'capacity',
+  for (const route of mine.materialHandling?.routes ?? []) relationships.push({ from: route.id, to: mine.materialHandling?.hoistId ?? route.id, kind: 'capacity',
     condition: 'Primary or explicitly enabled shared alternate route capacity, common hoist and finite receiving inventory jointly bound transported ore.', evaluator: 'materialHandling.ts maximum flow / inventory ledger' });
   relationships.push({ from: 'scenario-switching-review', to: 'backup-distribution', kind: 'human-approval', condition: 'Scenario prerequisite only. Actual approval/authorisation cannot be determined by this demo.', evaluator: 'plant.ts engineering.switchingApproved' });
   return relationships;

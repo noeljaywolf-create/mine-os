@@ -86,7 +86,7 @@ export function Governance() {
               <div className="flex flex-wrap gap-1.5">
                 <Button size="sm" variant={operatingMode === 'test' ? 'primary' : 'outline'} onClick={() => setOperatingMode('test')}>Set Test / Read-only</Button>
                 <Button size="sm" variant={operatingMode === 'operational' ? 'primary' : 'outline'} onClick={() => setOperatingMode('operational')}>Enable Operational</Button>
-                <Button size="sm" variant="outline" onClick={() => dispatchControlIntent({ target: pilot.gatewayUrl || 'gateway', action: 'ping', payload: { source: 'governance-ui' } })}><Send size={12} /> Dispatch test intent</Button>
+                <Button size="sm" variant="outline" disabled={!pilot.gatewayUrl} onClick={() => { if (pilot.gatewayUrl) void dispatchControlIntent({ target: pilot.gatewayUrl, action: 'ping', payload: { source: 'governance-ui' } }); }}><Send size={12} /> Dispatch test intent</Button>
               </div>
               {controlIntents.length > 0 && (
                 <div className="mt-1 max-h-40 overflow-auto rounded-[2px] border border-[color:var(--hairline)]">
@@ -231,10 +231,10 @@ export function Governance() {
                 Pilot sign-in/session and role-based capabilities are active (local). You can switch roles for simulation of accountability views; production deployments should use enterprise identity, SSO, and centralized authorization/audit.
               </p>
               <button
-                onClick={() => setRole('mechanical-engineer')}
+                onClick={() => { const idx = ROLES.findIndex((item) => item.id === role); setRole(ROLES[(idx + 1) % ROLES.length].id); }}
                 className="mt-2 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-500 hover:text-signal-cyanBright"
               >
-                switch to mechanical engineer →
+                switch demonstration role →
               </button>
             </div>
           </Panel>

@@ -2,7 +2,6 @@ import { MODEL_VERSION, type EngineeringBasis } from '../domain/engineering';
 import type { MineDefinition } from '../domain/mine';
 import type { Scenario, WorldState } from '../domain/types';
 import { effectivePipe } from './hydraulics';
-import { defaultPipe } from './hydraulics';
 import { computePumpStates } from './plant';
 import { effectiveSump } from './waterNetwork';
 import { readSensorValue } from './sensors';
@@ -53,7 +52,7 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
     inputs: Object.entries(world.feeders).flatMap(([key, f]) => [
       { name: `${key} demand`, value: f.connectedLoadKw, unit: 'kW', source: 'Active motors plus configured services demand' },
       { name: `${key} allocation`, value: f.allocatedKw ?? 0, unit: 'kW', source: 'plant.ts source/path/critical-motor allocation' },
-      { name: `${key} path capacity`, value: f.availableKw ?? 0, unit: 'kW', source: 'Source budget, feeder kVA × 0.9 PF, availability and reviewed bypass prerequisites' }]),
+      { name: `${key} path capacity`, value: f.availableKw ?? 0, unit: 'kW', source: `Source budget, feeder kVA × configured PF (${mine.electricalSupply?.powerFactor ?? 'feeder-specific'}), availability and reviewed bypass prerequisites` }]),
     steps: Object.entries(world.feeders).map(([key, f]) => `${key}: ${f.statusReason}`),
     limitations: [...common.limitations, 'Allocation is a conservative motor/services reservation, not actual AC load flow.'] };
   if (id === 'site:water') return { ...common, title: 'Site water conservation', quantity: 'Last-step and cumulative mass balance',
@@ -89,7 +88,7 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
   if (pump) {
     const state = world.pumps[id]; const h = state?.hydraulic;
     const pipe = effectivePipe(mine, scenario.overrides, pump.sumpId, world.sumps);
-    const baseDiameter = scenario.overrides.engineering?.pipes?.[pump.sumpId]?.diameterM ?? defaultPipe(pump).diameterM;
+    const baseDiameter = scenario.overrides.engineering?.pipes?.[pump.sumpId]?.diameterM ?? pipe.diameterM;
     const variedFlow = [0.9, 1.1].map(scale => {
       const overrides = structuredClone(scenario.overrides);
       overrides.engineering = { ...overrides.engineering, pipes: { ...overrides.engineering?.pipes,
@@ -140,14 +139,14 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
     return { ...common, title: `${feeder.name} active-power allocation`, quantity: 'Available supply and load allocation',
       equation: 'Ppath,max = Srated × PF × availability; Pallocated ≤ min(Ppath,max, Psource,remaining); ΣPmotor ≤ Pallocated',
       inputs: [{ name: 'Feeder rating', value: feeder.capacityKva, unit: 'kVA', source: 'Synthetic electrical asset definition' },
-        { name: 'Assumed power factor', value: 0.9, unit: 'dimensionless', source: 'plant.ts POWER_FACTOR' },
+        { name: 'Assumed power factor', value: feeder.powerFactor ?? mine.electricalSupply?.powerFactor ?? 'Not configured', unit: 'dimensionless', source: 'Mine electrical supply / feeder configuration (plant.ts)' },
         { name: 'Available path capacity', value: f.availableKw ?? 0, unit: 'kW', source: 'Actual source/path allocation after outages and switching prerequisites' },
         { name: 'Allocated power budget', value: f.allocatedKw ?? 0, unit: 'kW', source: 'Priority motor reservations plus services' },
-        { name: 'Generator capacity assumption', value: scenario.overrides.engineering?.backupCapacityKw ?? 250, unit: 'kW', source: 'Configured hypothetical source rating; available only when prerequisites pass' },
+        { name: 'Generator capacity assumption', value: scenario.overrides.engineering?.backupCapacityKw ?? mine.electricalSupply?.generatorCapacityKw ?? 'Not configured', unit: 'kW', source: 'Configured hypothetical source rating; available only when prerequisites pass' },
         { name: 'Independent backup path', value: String(Boolean(scenario.overrides.engineering?.electricalRedundancy)), unit: 'scenario prerequisite', source: 'Explicit infrastructure assumption' },
-        { name: 'Services allocation', value: f.servicesAllocatedKw ?? 0, unit: 'kW', source: '160 kW synthetic service demand × selected production fraction' }],
+        { name: 'Services allocation', value: f.servicesAllocatedKw ?? 0, unit: 'kW', source: `${feeder.servicesLoadKw ?? 0} kW configured services demand × selected production fraction` }],
       steps: [f.statusReason, ...Object.entries(f.pumpBudgetKw ?? {}).map(([id, kw]) => `${id}: ${kw} kW motor budget.`),
-        'Utility budget 2000 kW. Generator default 250 kW, unless scenario override.',
+        `Utility budget ${mine.electricalSupply?.utilityCapacityKw ?? 'unconfigured'} kW. Generator default ${mine.electricalSupply?.generatorCapacityKw ?? 'unconfigured'} kW, unless scenario override.`,
         'A failed feeder can only be bypassed with an independent path, available generator and a scenario switching-approval prerequisite.'],
       limitations: [...common.limitations, 'Priority order is deterministic asset order; reserved nameplate motor budgets conservatively exceed actual calculated demand.'] };
   }
@@ -174,7 +173,7 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
   }
   const zone = mine.zones.find(z => z.id === id);
   const material = mine.materialHandling;
-  if (material && (id === 'mat-hoist' || material.routes.some(r => r.id === id))) {
+  if (material && ((material.hoistId && id === material.hoistId) || material.routes.some(r => r.id === id))) {
     return { ...common, title: 'Capacity-constrained ore movement and finite inventory', quantity: 'Available transport throughput / buffered processing',
       equation: 'max Σqzone; qroute ≤ Croute × availability; Σqroute ≤ Choist; Vinventory,next = Vinventory + Tproduced − Tprocessed; 0 ≤ inventory ≤ configured capacity',
       inputs: [
@@ -209,11 +208,11 @@ export function engineeringBasis(mine: MineDefinition, scenario: Scenario, world
         { name: 'Recorded zone value exposure', value: s.lostValueUSD, unit: 'USD', source: 'Integrated foregone tonnes × effective interval value per tonne' },
         { name: 'Current value per tonne', value: world.assumptionsSnapshot?.valuePerTonneUSD ?? 'Effective assumptions not recorded on legacy snapshot', unit: 'USD/t', source: 'Recorded effective assumptions; historical intervals may use different values' },
         { name: 'Foregone zone tonnes', value: s.lostTonnes, unit: 't', source: 'Left-endpoint integration of production shortfall; not confirmed permanent loss' },
-        { name: 'Plant buffer', value: world.oreBufferTonnes ?? 0, unit: 't', source: 'Canonical material ledger; initial synthetic stockpile 560 t' },
+        { name: 'Plant buffer', value: world.oreBufferTonnes ?? 0, unit: 't', source: `Canonical material ledger; configured initial stockpile ${mine.materialHandling?.initialBufferTonnes ?? 'unconfigured'} t` },
         { name: 'Transported zone rate', value: world.materialFlow?.zoneRatesTph[id] ?? s.rateTph, unit: 't/h', source: 'Capacitated primary/alternative route and hoist maximum-flow evaluation' },
         { name: 'Deferred plant tonnes', value: world.deferredTonnes ?? 0, unit: 't', source: 'Planned throughput minus actual processing after buffer drawdown' },
         { name: 'Confirmed permanent loss', value: 'Not determined', unit: 't', source: 'No calibrated permanent-loss model' }],
-      steps: [s.statusReason, 'Advisory/warning/critical retention policies = 90%/75%/50%; zone-floor exposure = 0%.',
+      steps: [s.statusReason, `Configured retained-throughput ratios for the controlling sump thresholds: ${(mine.sumps.find(x => x.id === zone.floodControlSumpId)?.thresholds ?? []).map(t => `${t.severity} ${t.retainedRatio != null ? `${Math.round(t.retainedRatio * 100)}%` : 'unconfigured'}`).join(', ') || 'unconfigured'}; zone-floor exposure = 0%.`,
         'Recovery increases only with simulated time, bounded by the configured restart-ramp duration and the physical/policy target.',
         'Primary and alternative ore routes share a bounded hoist and finite receiving buffer; process power and actual inventory bound processing.',
         'These are visible scenario policy assumptions. A power outage alone does not instantly flood access.',

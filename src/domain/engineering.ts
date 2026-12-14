@@ -10,6 +10,8 @@ export interface PipeModel {
   backPressureKpa: number;
   destinationSumpId: string | null;
   configuration: 'parallel' | 'series';
+  /** Added valve loss coefficient: K += valveCoefficient × (1/valveOpen − 1)². Equipment configuration. */
+  valveCoefficient?: number;
 }
 export type TelemetryFault = 'normal' | 'frozen' | 'delayed' | 'scaled' | 'missing' | 'contradictory';
 export interface EngineeringOverrides {
@@ -40,7 +42,7 @@ export interface EngineeringOverrides {
   inflowPulse?: { sumpId: string; startSec: number; endSec: number; flowM3h: number };
 }
 export interface MaterialRoute { id: string; name: string; zoneIds: string[]; capacityTph: number; defaultAvailable: boolean; alternative: boolean; }
-export interface MaterialHandlingModel { routes: MaterialRoute[]; hoistCapacityTph: number; bufferCapacityTonnes: number; initialBufferTonnes: number; }
+export interface MaterialHandlingModel { routes: MaterialRoute[]; hoistCapacityTph: number; bufferCapacityTonnes: number; initialBufferTonnes: number; /** Asset id of the common hoist/handling bottleneck. Site configuration. */ hoistId?: string; }
 export interface MaterialFlow { totalTph: number; zonePotentialTph: Record<string, number>; zoneRatesTph: Record<string, number>; routeFlowsTph: Record<string, number>; }
 export interface MaterialLedger { initialBufferTonnes: number; producedTonnes: number; processedTonnes: number;
   finalBufferTonnes: number; capacityTonnes: number; deferredProcessingTonnes: number; heldAtFaceTonnes: number; residualTonnes: number; }

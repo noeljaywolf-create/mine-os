@@ -12,9 +12,10 @@ import { projectWorld } from '../simulation/projection';
 import type { PipeModel } from '../domain/engineering';
 
 const ctx = { mine: MINE, graph: new DependencyGraph(MINE.dependencies, MINE.assets.map(a => a.id)), assumptions: DEFAULT_ASSUMPTIONS };
-const pump: CurvePump = { ratedFlowM3h: 100, ratedHeadM: 100, efficiency: 0.8, speedRatio: 1, health: 1, curveScale: 1 };
+const pump: CurvePump = { ratedFlowM3h: 100, ratedHeadM: 100, efficiency: 0.8, speedRatio: 1, health: 1, curveScale: 1,
+  shutoffHeadRatio: 1.25, maxSpeedRatio: 1.2, maxFlowRatio: 1.6, efficiencyFalloff: 0.35, minEfficiency: 0.15 };
 const pipe: PipeModel = { lengthM: 0, diameterM: 0.2, roughnessM: 0, minorK: 0, valveOpen: 1,
-  staticHeadM: 100, backPressureKpa: 0, destinationSumpId: null, configuration: 'parallel' };
+  staticHeadM: 100, backPressureKpa: 0, destinationSumpId: null, configuration: 'parallel', valveCoefficient: 20 };
 const scenario = () => ({ ...createBaseline(0), id: 'test', isBaseline: false });
 
 describe('analytically checkable hydraulic foundations', () => {

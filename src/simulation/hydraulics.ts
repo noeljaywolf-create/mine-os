@@ -1,5 +1,5 @@
 import type { HydraulicResult, PipeModel } from '../domain/engineering';
-import type { Pump, ScenarioOverride, SumpRuntimeState } from '../domain/types';
+import type { ScenarioOverride, SumpRuntimeState } from '../domain/types';
 import type { MineDefinition } from '../domain/mine';
 
 export const GRAVITY = 9.80665;
@@ -8,22 +8,38 @@ const KINEMATIC_VISCOSITY = 1.004e-6; // clean water at approximately 20 °C
 export interface CurvePump {
   ratedFlowM3h: number; ratedHeadM: number; efficiency: number;
   speedRatio: number; health: number; curveScale: number;
+  /** Configured shutoff/rated head ratio. Unconfigured curves use a neutral 1.0. */
+  shutoffHeadRatio?: number;
+  /** Configured maximum speed ratio. */
+  maxSpeedRatio?: number;
+  /** Configured maximum flow ratio for a supported duty. */
+  maxFlowRatio?: number;
+  /** Configured efficiency falloff coefficient away from rated duty. */
+  efficiencyFalloff?: number;
+  /** Configured efficiency floor in the curve model. */
+  minEfficiency?: number;
 }
-export function defaultPipe(pump: Pump): PipeModel {
-  return { lengthM: pump.liftHeadM * 1.6, diameterM: 0.2, roughnessM: 0.00015,
-    minorK: 6, valveOpen: 1, staticHeadM: pump.liftHeadM, backPressureKpa: 0,
-    destinationSumpId: null, configuration: 'parallel' };
+
+/** Explicitly invalid pipe: used when a station has no configured discharge pipe. */
+export function invalidPipe(): PipeModel {
+  return { lengthM: 0, diameterM: 0, roughnessM: 0, minorK: 0, valveOpen: 1,
+    staticHeadM: Number.NaN, backPressureKpa: 0, destinationSumpId: null, configuration: 'parallel' };
+}
+
+/** The configured discharge pipe for a sump station, if the mine definition provides one. */
+export function configuredPipe(mine: MineDefinition, sumpId: string): PipeModel | undefined {
+  const pipe = mine.sumps.find(s => s.id === sumpId)?.dischargePipe;
+  return pipe ? { ...pipe } : undefined;
 }
 export function effectivePipe(mine: MineDefinition, overrides: ScenarioOverride, sumpId: string, sumps?: Record<string, SumpRuntimeState>): PipeModel {
   const station = mine.pumps.filter(p => p.sumpId === sumpId);
   const source = mine.sumps.find(s => s.id === sumpId);
-  // No pump station or no source sump: return an explicitly invalid pipe so
-  // solveStation reports 'invalid' instead of crashing on an undefined asset.
-  // No numerical duty is fabricated from the missing station/sump.
-  if (!station[0] || !source) return { lengthM: 0, diameterM: 0.2, roughnessM: 0.00015,
-    minorK: 6, valveOpen: 1, staticHeadM: Number.NaN, backPressureKpa: 0,
-    destinationSumpId: null, configuration: 'parallel' };
-  const pipe = { ...defaultPipe(station[0]), ...overrides.engineering?.pipes?.[sumpId] };
+  const configured = configuredPipe(mine, sumpId);
+  // No pump station, no source sump, or no configured discharge pipe: return an
+  // explicitly invalid pipe so solveStation reports 'invalid' instead of
+  // fabricating pipe geometry that was never configured for this site.
+  if (!station[0] || !source || !configured) return invalidPipe();
+  const pipe = { ...configured, ...overrides.engineering?.pipes?.[sumpId] };
   pipe.minorK += Math.max(0, ...station.map(p => overrides.pumpOverrides?.[p.id]?.suctionK ?? 0));
   pipe.diameterM *= overrides.engineering?.dischargeScale ?? 1;
   if (pipe.destinationSumpId) {
@@ -48,20 +64,22 @@ export function systemHead(flowM3h: number, pipe: PipeModel) {
   // A transition interpolation is used only while bracketing. A final transition point is rejected.
   const f = factor ?? 0.04;
   const friction = f * pipe.lengthM / pipe.diameterM * velocity ** 2 / (2 * GRAVITY);
-  const k = pipe.minorK + 20 * (1 / Math.max(0.001, pipe.valveOpen) - 1) ** 2;
+  const k = pipe.minorK + (pipe.valveCoefficient ?? 0) * (1 / Math.max(0.001, pipe.valveOpen) - 1) ** 2;
   const minor = k * velocity ** 2 / (2 * GRAVITY);
   return { headM: pipe.staticHeadM + pipe.backPressureKpa * 1000 / (WATER_DENSITY * GRAVITY) + friction + minor,
     frictionHeadM: friction, minorHeadM: minor, reynolds, frictionFactor: f, valid: factor !== null };
 }
-/** Synthetic quadratic curve through rated duty with shutoff head 1.25 × rated. Affinity laws. */
+/** Synthetic quadratic curve through rated duty with configured shutoff ratio. Affinity laws. */
 export function pumpHead(flowM3h: number, p: CurvePump): number {
-  const coefficient = 0.25 * p.ratedHeadM / (p.ratedFlowM3h * p.curveScale) ** 2;
-  return 1.25 * p.ratedHeadM * p.speedRatio ** 2 * p.health - coefficient * flowM3h ** 2;
+  const ratio = p.shutoffHeadRatio ?? 1;
+  const coefficient = Math.max(0, ratio - 1) * p.ratedHeadM / (p.ratedFlowM3h * p.curveScale) ** 2;
+  return ratio * p.ratedHeadM * p.speedRatio ** 2 * p.health - coefficient * flowM3h ** 2;
 }
 export function flowAtHead(headM: number, p: CurvePump): number {
   const shutoff = pumpHead(0, p);
-  if (headM >= shutoff || p.speedRatio <= 0) return 0;
-  return Math.sqrt((shutoff - headM) / (0.25 * p.ratedHeadM)) * p.ratedFlowM3h * p.curveScale;
+  const drop = Math.max(0, (p.shutoffHeadRatio ?? 1) - 1) * p.ratedHeadM;
+  if (headM >= shutoff || p.speedRatio <= 0 || drop <= 0) return 0;
+  return Math.sqrt((shutoff - headM) / drop) * p.ratedFlowM3h * p.curveScale;
 }
 function invalid(status: HydraulicResult['status'], warning: string): HydraulicResult {
   return { status, flowM3h: 0, headM: 0, frictionHeadM: 0, minorHeadM: 0, reynolds: 0,
@@ -76,7 +94,7 @@ export function solveStation(pumps: CurvePump[], pipe: PipeModel): HydraulicResu
   if (numbers.some(x => !Number.isFinite(x)) || pipe.diameterM <= 0 || pipe.lengthM < 0 ||
       pipe.staticHeadM < 0 || pipe.roughnessM < 0 || pipe.roughnessM / pipe.diameterM > 0.05 ||
       pipe.minorK < 0 || pipe.backPressureKpa < 0 || pipe.valveOpen < 0 || pipe.valveOpen > 1 ||
-      pumps.some(p => p.ratedFlowM3h <= 0 || p.ratedHeadM <= 0 || p.speedRatio < 0 || p.speedRatio > 1.2 ||
+      pumps.some(p => p.ratedFlowM3h <= 0 || p.ratedHeadM <= 0 || p.speedRatio < 0 || p.speedRatio > (p.maxSpeedRatio ?? Infinity) ||
         p.health <= 0 || p.health > 1 || p.efficiency <= 0 || p.efficiency > 1 || p.curveScale <= 0))
     return invalid('invalid', 'Invalid SI inputs or speed/roughness outside model bounds.');
   if (pipe.valveOpen === 0) return invalid('no-head', 'Discharge valve closed; shutoff operation is not thermally modelled.');
@@ -106,8 +124,8 @@ export function solveStation(pumps: CurvePump[], pipe: PipeModel): HydraulicResu
   let hydraulicPowerKw = 0;
   pumps.forEach((p, i) => {
     const ratio = individualFlows[i] / (p.ratedFlowM3h * p.curveScale * Math.max(p.speedRatio, 0.001));
-    if (ratio > 1.6) warnings.push('Flow exceeds 160% of synthetic rated-speed duty; manufacturer curve required.');
-    const efficiency = Math.max(0.15, p.efficiency * (1 - 0.35 * (ratio - 1) ** 2));
+    if (ratio > (p.maxFlowRatio ?? Infinity)) warnings.push(`Flow exceeds ${(p.maxFlowRatio ?? 0) * 100}% of synthetic rated-speed duty; manufacturer curve required.`);
+    const efficiency = Math.max(p.minEfficiency ?? 0, p.efficiency * (1 - (p.efficiencyFalloff ?? 0) * (ratio - 1) ** 2));
     const hp = WATER_DENSITY * GRAVITY * individualFlows[i] / 3600 * (series ? pumpHead(q, p) : system.headM) / 1000;
     hydraulicPowerKw += Math.max(0, hp);
     electricalPowerKw += Math.max(0, hp) / efficiency;
@@ -124,7 +142,7 @@ export function stationPumpFlows(pumps: CurvePump[], pipe: PipeModel, solved: Hy
 }
 export function powerAtDuty(flowM3h: number, headM: number, pump: CurvePump) {
   const ratio = flowM3h / (pump.ratedFlowM3h * pump.curveScale * Math.max(pump.speedRatio, 0.001));
-  const efficiency = Math.max(0.15, pump.efficiency * (1 - 0.35 * (ratio - 1) ** 2));
+  const efficiency = Math.max(pump.minEfficiency ?? 0, pump.efficiency * (1 - (pump.efficiencyFalloff ?? 0) * (ratio - 1) ** 2));
   const hydraulicPowerKw = Math.max(0, WATER_DENSITY * GRAVITY * flowM3h / 3600 * headM / 1000);
   return { efficiency, hydraulicPowerKw, electricalPowerKw: hydraulicPowerKw / efficiency };
 }

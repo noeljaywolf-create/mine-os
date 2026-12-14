@@ -318,9 +318,9 @@ export function Telemetry() {
               </div>
               <div className="border-t border-[color:var(--hairline)] pt-2">
                 <div className="mb-1 flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Quick Connect — Live gateway / API <Badge tone="blue">core unchanged</Badge></div>
-                <p className="mb-1">Paste the gateway URL or IP (e.g. <span className="font-mono">http://192.168.1.50:8080</span>). MINE OS probes <span className="font-mono">/health</span>, <span className="font-mono">/catalog</span>, <span className="font-mono">/samples/latest</span>, auto-detects sensors/mappings when available, and connects read-only. Different sensors/protocols/sites require config/gateway only — never engine changes.</p>
+                <p className="mb-1">Paste the configured gateway URL (e.g. <span className="font-mono">http://&lt;gateway-host&gt;:&lt;port&gt;</span>). MINE OS probes <span className="font-mono">/health</span>, <span className="font-mono">/catalog</span>, <span className="font-mono">/samples/latest</span>, auto-detects sensors/mappings when available, and connects read-only. Different sensors/protocols/sites require config/gateway only — never engine changes.</p>
                 <div className="flex gap-1.5">
-                  <input value={gatewayUrl} onChange={e => { setGatewayUrl(e.target.value); setProbeResult(null); }} placeholder="Gateway URL or IP:port (e.g. 10.0.0.50:8443)" className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 font-mono text-[11px] text-ink-200" />
+                  <input value={gatewayUrl} onChange={e => { setGatewayUrl(e.target.value); setProbeResult(null); }} placeholder="Configured gateway URL (http://host:port)" className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 font-mono text-[11px] text-ink-200" />
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   <Button size="sm" variant="outline" disabled={!gatewayUrl.trim() || probing} onClick={async () => { setProbing(true); try { setProbeResult(await probeGateway(gatewayUrl.trim())); } finally { setProbing(false); } }}>{probing ? 'Testing…' : 'Test connection'}</Button>

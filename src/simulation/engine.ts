@@ -38,8 +38,17 @@ import type { MaterialFlow } from '../domain/engineering';
  * screen — it is a pure, deterministic function of (mine, scenario, state).
  */
 
-/** Random variation applied to modelled inflow. Deterministic per step. */
-const INFLOW_NOISE_AMPLITUDE = 0.03;
+/**
+ * Processing power fraction from the plant feeder's allocated services load.
+ * The feeder and its configured services demand come from the mine definition;
+ * with no configured plant feeder the plant cannot be power-gated (ratio 0).
+ */
+function plantServicesRatio(mine: MineDefinition, feederStates: Record<string, FeederRuntimeState>): number {
+  const feederId = mine.plant.feederId;
+  const servicesKw = feederId ? mine.feeders.find((f) => f.id === feederId)?.servicesLoadKw : undefined;
+  if (!feederId || !servicesKw || servicesKw <= 0) return 0;
+  return Math.min(1, (feederStates[feederId]?.servicesAllocatedKw ?? 0) / servicesKw);
+}
 
 export interface EngineContext {
   mine: MineDefinition;
@@ -103,7 +112,7 @@ export function deriveState(
   const overrides = effectiveOverrides(scenario, ctx.assumptions);
 
   const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec);
-  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps);
+  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions);
   for (const pump of mine.pumps) {
     pumpStates[pump.id].energyKwh = world.pumps[pump.id]?.energyKwh ?? 0;
     pumpStates[pump.id].energyCostUSD = world.pumps[pump.id]?.energyCostUSD ?? 0;
@@ -121,17 +130,17 @@ export function deriveState(
   const sensorStates = computeSensorStates(mine, { ...world, pumps: pumpStates, feeders: feederStates, sumps: sumpStates }, overrides);
 
   const rawZoneEvaluations = mine.zones.map((zone) => {
-    const evaluation = evaluateZone(mine, zone, sumpStates, overrides, world.clock.elapsedSec);
+    const evaluation = evaluateZone(mine, zone, sumpStates, overrides, world.clock.elapsedSec, ctx.assumptions);
     const ceiling = world.zones[zone.id]?.recoveryRatio ?? 1;
-    if (ctx.assumptions.restartRampHours > 0 && productionIsScheduled(world.clock.elapsedSec, overrides.engineering) && evaluation.ratio > ceiling)
+    if (ctx.assumptions.restartRampHours > 0 && productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions) && evaluation.ratio > ceiling)
       return { ...evaluation, ratio: ceiling, status: 'degraded' as const,
         reason: `Recovery ramp: ${(ceiling * 100).toFixed(1)}% available against ${(evaluation.ratio * 100).toFixed(1)}% physical/policy target; full-range ramp assumption ${ctx.assumptions.restartRampHours} h.` };
     return evaluation;
   });
 
   const handling = materialModel(mine);
-  const scheduled = productionIsScheduled(world.clock.elapsedSec, overrides.engineering);
-  const plantPowerRatio = Math.min(1, (feederStates['fdr-01']?.servicesAllocatedKw ?? 0) / 160);
+  const scheduled = productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions);
+  const plantPowerRatio = plantServicesRatio(mine, feederStates);
   const processCapacity = scheduled ? mine.plant.designRateTph * plantPowerRatio : 0;
   const bufferFull = (world.oreBufferTonnes ?? 0) >= materialCapacity(handling, overrides.engineering ?? {}) - 1e-8;
   const materialFlow = allocateMaterial(handling, overrides.engineering ?? {}, Object.fromEntries(rawZoneEvaluations.map(e =>
@@ -143,7 +152,7 @@ export function deriveState(
     if (ratio >= e.ratio - 1e-9) return e;
     const failedRoute = handling.routes.find(r => r.zoneIds.includes(zone.id) && !(overrides.engineering?.materialRoutes?.[r.id]?.available ?? r.defaultAvailable) && !r.alternative);
     return { ...e, ratio, status: ratio <= 1e-9 ? 'blocked' as const : 'degraded' as const,
-      constrainedBy: failedRoute?.id ?? 'mat-hoist', reason: `Capacity-constrained ore route/hoist/buffer permits ${(ratio * zone.designRateTph).toFixed(1)} t/h against ${(e.ratio * zone.designRateTph).toFixed(1)} t/h available mining; ${bufferFull ? 'finite buffer at receiving limit' : 'inspect primary/alternate route capacities'}.` };
+      constrainedBy: failedRoute?.id ?? handling.hoistId ?? null, reason: `Capacity-constrained ore route/hoist/buffer permits ${(ratio * zone.designRateTph).toFixed(1)} t/h against ${(e.ratio * zone.designRateTph).toFixed(1)} t/h available mining; ${bufferFull ? 'finite buffer at receiving limit' : 'inspect primary/alternate route capacities'}.` };
   });
 
   const zoneStates: Record<string, ZoneRuntimeState> = {};
@@ -164,7 +173,7 @@ export function deriveState(
   }
 
   const undergroundRate = mine.zones.reduce((sum, zone) => sum + (zoneStates[zone.id]?.rateTph ?? 0), 0);
-  const plantRateTph = productionIsScheduled(world.clock.elapsedSec, overrides.engineering) ? Math.min(mine.plant.designRateTph * plantPowerRatio, undergroundRate + ((world.oreBufferTonnes ?? 0) > 0 ? mine.plant.designRateTph - undergroundRate : 0)) : 0;
+  const plantRateTph = productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions) ? Math.min(mine.plant.designRateTph * plantPowerRatio, undergroundRate + ((world.oreBufferTonnes ?? 0) > 0 ? mine.plant.designRateTph - undergroundRate : 0)) : 0;
   const plantRatio = mine.plant.designRateTph > 0 ? Math.min(1, plantRateTph / mine.plant.designRateTph) : 0;
 
   const propagation = computePropagation({
@@ -178,7 +187,7 @@ export function deriveState(
     zoneEvaluations,
     sensorStates,
     plantRatio,
-    plantScheduled: productionIsScheduled(world.clock.elapsedSec, overrides.engineering),
+    plantScheduled: productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions),
   });
 
   return {
@@ -209,7 +218,7 @@ export function createWorld(ctx: EngineContext, scenario: Scenario, epochMs: num
     const geometry = effectiveSump(sump, overrides);
     const initialVolume =
       overrides.sumpOverrides[sump.id]?.volumeM3 ?? geometry.capacityM3 * sump.initialFillRatio;
-    const outflow = sumpOutflowM3h(mine, computePumpStates(mine, overrides, computeFeederStates(mine, overrides)), sump.id);
+    const outflow = sumpOutflowM3h(mine, computePumpStates(mine, overrides, computeFeederStates(mine, overrides), undefined, ctx.assumptions), sump.id);
     const inflow = computeSumpInflowM3h(
       sump,
       overrides,
@@ -283,7 +292,7 @@ export function stepWorld(
 
   if (!Number.isFinite(dtSec) || dtSec <= 0 || dtSec > 300) throw new Error('Engine timestep must be in (0,300] seconds.');
   const feederStates = computeFeederStates(mine, overrides, world.clock.elapsedSec);
-  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps);
+  const pumpStates = computePumpStates(mine, overrides, feederStates, world.sumps, ctx.assumptions);
 
   // ------------------------------------------------------------ water balance
   const externalInflows: Record<string, number> = {};
@@ -293,7 +302,7 @@ export function stepWorld(
     const pulseOverlap = pulse && pulse.sumpId === sump.id ? Math.max(0,
       Math.min(elapsedSec, pulse.endSec) - Math.max(world.clock.elapsedSec, pulse.startSec)) / dtSec : 0;
     externalInflows[sump.id] = computeSumpInflowM3h(sump, overrides, ctx.assumptions.rainfallScenarioMultiplier,
-      rng.signed() * INFLOW_NOISE_AMPLITUDE) + pulseOverlap * (pulse?.flowM3h ?? 0);
+      rng.signed() * ctx.assumptions.inflowNoiseAmplitude) + pulseOverlap * (pulse?.flowM3h ?? 0);
   }
   const network = integrateNetwork(mine, overrides, world.sumps, pumpStates, externalInflows, dtSec);
   const nextSumps = network.sumps;
@@ -345,7 +354,7 @@ export function stepWorld(
 
   const recoveryZones = Object.fromEntries(mine.zones.map(zone => {
     const previous = world.zones[zone.id];
-    const target = evaluateZone(mine, zone, nextSumps, overrides, elapsedSec).ratio;
+    const target = evaluateZone(mine, zone, nextSumps, overrides, elapsedSec, ctx.assumptions).ratio;
     const prior = previous?.recoveryRatio ?? previous?.operatingRatio ?? 1;
     const recoveryRatio = target > prior && previous?.status !== 'standby' && ctx.assumptions.restartRampHours > 0
       ? Math.min(target, prior + dtSec / (ctx.assumptions.restartRampHours * 3600)) : target;
@@ -378,7 +387,7 @@ export function stepWorld(
         lostTonnes: previous?.lostTonnes ?? 0,
         lostValueUSD: previous?.lostValueUSD ?? 0,
       },
-      productionIsScheduled(world.clock.elapsedSec, overrides.engineering) ? world.zones[evaluation.zoneId]?.operatingRatio ?? evaluation.ratio : 1,
+      productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions) ? world.zones[evaluation.zoneId]?.operatingRatio ?? evaluation.ratio : 1,
       dtSec,
       ctx.assumptions,
     );
@@ -443,8 +452,8 @@ export function stepWorld(
   };
 
   // Left-endpoint production integration: no whole-step loss before a constraint takes effect.
-  const plannedTph = productionIsScheduled(world.clock.elapsedSec, overrides.engineering) ? mine.plant.designRateTph : 0;
-  const plantPowerRatio = Math.min(1, (world.feeders['fdr-01']?.servicesAllocatedKw ?? 0) / 160);
+  const plannedTph = productionIsScheduled(world.clock.elapsedSec, overrides.engineering, ctx.assumptions) ? mine.plant.designRateTph : 0;
+  const plantPowerRatio = plantServicesRatio(mine, world.feeders);
   const materialStep = stepMaterial(materialModel(mine), overrides.engineering ?? {}, world.oreBufferTonnes ?? 0,
     Object.fromEntries(mine.zones.map(z => [z.id, world.zones[z.id]?.rateTph ?? 0])), plannedTph, plannedTph * plantPowerRatio, dtSec);
   nextWorld.materialLedger = materialStep.ledger;

@@ -198,7 +198,8 @@ export function computePropagation(input: PropagationInput): PropagationOutput {
     if (!available) setState(route.id, { status: route.alternative ? 'offline' : 'failed', effectiveness: 0,
       statusReason: route.alternative ? 'Alternative ore route not enabled in this scenario.' : 'Primary ore route unavailable; calculated alternate-route/hoist capacities determine delivered production.' });
   }
-  if (overrides.engineering?.hoistAvailable === false) setState('mat-hoist', { status: 'failed', effectiveness: 0,
+  const configuredHoistId = mine.materialHandling?.hoistId;
+  if (configuredHoistId && overrides.engineering?.hoistAvailable === false) setState(configuredHoistId, { status: 'failed', effectiveness: 0,
     statusReason: 'Common material-handling path unavailable; finite ore inventory governs delayed processing consequences.' });
 
   // --------------------------------------------- explicit scenario overrides

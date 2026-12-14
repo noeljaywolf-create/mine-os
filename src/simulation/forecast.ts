@@ -104,7 +104,7 @@ export function forecastSump(args: {
   );
 
   const horizonHours = options.horizonHours ?? ctx.assumptions.forecastHorizonHours;
-  const stepSec = Math.min(300, options.stepSec ?? 300);
+  const stepSec = Math.min(300, options.stepSec ?? ctx.assumptions.timeStepSeconds);
   // Only sensors relevant to this sump should widen the uncertainty band:
   // level/pressure sensors on this sump, plus sensors on upstream sumps that transfer into it.
   const relevantSensors = ctx.mine.sensors.filter((sensor) => {
@@ -115,7 +115,7 @@ export function forecastSump(args: {
     return !!upstreamSump;
   });
   const degraded = relevantSensors.some((s) => derived.sensorStates[s.id]?.freshness !== 'live');
-  const uncertaintyPct = Math.min(90, (options.uncertaintyPct ?? ctx.assumptions.inflowUncertaintyPct) * (degraded ? 2 : 1));
+  const uncertaintyPct = Math.min(ctx.assumptions.maxInflowUncertaintyPct, (options.uncertaintyPct ?? ctx.assumptions.inflowUncertaintyPct) * (degraded ? ctx.assumptions.degradedUncertaintyMultiplier : 1));
   const key = JSON.stringify([efScenario.overrides, ctx.assumptions, horizonHours, stepSec, uncertaintyPct, options.inflowMultiplier]);
   let cache = projectionCache.get(world);
   if (!cache) { cache = new Map(); projectionCache.set(world, cache); }
@@ -170,15 +170,16 @@ export function forecastSump(args: {
   const contributingSensors = sumpSensors.map((sensor) => ({
     sensorId: sensor.id,
     freshness: derived.sensorStates[sensor.id]?.freshness ?? 'unavailable',
-    weight: sensor.kind === 'level' ? 0.7 : 0.3,
+    weight: sensor.kind === 'level' ? ctx.assumptions.forecastLevelSensorWeight : ctx.assumptions.forecastPressureSensorWeight,
   }));
-  if (sumpId === 'smp-201' && efScenario.overrides.engineering?.redundantSensor)
-    contributingSensors.push({ sensorId: 'independent-level-smp-201', freshness: derived.sensorStates['independent-level-smp-201']?.freshness ?? 'unavailable', weight: 0.7 });
+  const redundantSensorId = `independent-level-${sumpId}`;
+  if (efScenario.overrides.engineering?.redundantSensor && derived.sensorStates[redundantSensorId])
+    contributingSensors.push({ sensorId: redundantSensorId, freshness: derived.sensorStates[redundantSensorId]?.freshness ?? 'unavailable', weight: ctx.assumptions.forecastLevelSensorWeight });
   const totalWeight = contributingSensors.reduce((sum, s) => sum + s.weight, 0);
   const weightedConfidence = contributingSensors.reduce((sum, s) => {
     const sensorState = derived.sensorStates[s.sensorId];
     const freshnessFactor =
-      s.freshness === 'live' ? 1 : s.freshness === 'stale' ? 0.45 : s.freshness === 'expired' ? 0.1 : 0;
+      s.freshness === 'live' ? 1 : s.freshness === 'stale' ? ctx.assumptions.staleFreshnessFactor : s.freshness === 'expired' ? ctx.assumptions.expiredFreshnessFactor : 0;
     return sum + (sensorState?.confidence ?? 0) * freshnessFactor * s.weight;
   }, 0);
   const confidence = totalWeight > 0 ? weightedConfidence / totalWeight : 0;

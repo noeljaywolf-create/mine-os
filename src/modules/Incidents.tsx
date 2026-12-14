@@ -44,7 +44,8 @@ export function Incidents() {
   const [filter, setFilter] = useState<'active' | 'all' | 'closed'>('active');
   const [tab, setTab] = useState<'summary' | 'evidence' | 'timeline' | 'comments'>('summary');
   const [assignOpen, setAssignOpen] = useState(false);
-  const [assignee, setAssignee] = useState('D. Mensah');
+  const actorName = useMineStore((s) => s.actorName);
+  const [assignee, setAssignee] = useState(actorName);
   const [body, setBody] = useState('');
 
   const visible = useMemo(

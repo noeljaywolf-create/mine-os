@@ -18,21 +18,20 @@ const PROFILES: { id: string; name: string; discipline: string; data: ExpertProf
 
 function uid(p: string) { return `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,6)}`; }
 
-function rulesFromProfile(profile: ExpertProfile, mine: any): AlertRule[] {
+function rulesFromProfile(profile: ExpertProfile, mine: any): { rules: AlertRule[]; skipped: number } {
   const eng = profile?.engineering || {};
   const setpoints = eng.alertSetpoints || eng.operatingEnvelopes || {};
   const rules: AlertRule[] = [];
-  // Generic sensor health rules
+  let skipped = 0;
+  // Generic sensor health rules require a configured sensor mapping; never
+  // retarget a setpoint onto an arbitrary first sensor.
   const stale = setpoints.sensorStaleSec || eng.alertSetpoints?.sensorStaleSec;
-  if (stale?.critical) {
-    const s = mine.sensors[0];
-    if (s) rules.push({ id: uid('rule'), name: `${profile.profile?.id || 'expert'}: sensor stale (critical)`, enabled: true, targetKind: 'sensor', targetId: s.id, metric: 'freshness', operator: '==', threshold: 'expired', severity: 'critical' });
-  }
+  if (stale?.critical) skipped++;
   // Sump envelopes
   const sumps = eng.operatingEnvelopes?.sumps || [];
   for (const env of sumps) {
-    const target = mine.sumps.find((x: any) => x.id === env.assetId) || mine.sumps[0];
-    if (!target) continue;
+    const target = mine.sumps.find((x: any) => x.id === env.assetId);
+    if (!target) { skipped++; continue; }
     if (typeof env.highHighTripAdvisoryPct === 'number') rules.push({ id: uid('rule'), name: `${target.name}: high-high level advisory`, enabled: true, targetKind: 'sump', targetId: target.id, metric: 'fillRatio', operator: '>=', threshold: env.highHighTripAdvisoryPct, severity: 'critical' });
     else if (typeof env.highAlarmPct === 'number') rules.push({ id: uid('rule'), name: `${target.name}: high level alarm`, enabled: true, targetKind: 'sump', targetId: target.id, metric: 'fillRatio', operator: '>=', threshold: env.highAlarmPct, severity: 'warning' });
     if (typeof env.lowLowNPSHProtectPct === 'number') rules.push({ id: uid('rule'), name: `${target.name}: low-low NPSH protect`, enabled: true, targetKind: 'sump', targetId: target.id, metric: 'fillRatio', operator: '<=', threshold: env.lowLowNPSHProtectPct, severity: 'warning' });
@@ -40,12 +39,13 @@ function rulesFromProfile(profile: ExpertProfile, mine: any): AlertRule[] {
   // Power/fuel envelopes
   const gens = eng.operatingEnvelopes?.generators || [];
   for (const g of gens) {
-    const sensor = mine.sensors.find((x: any) => x.assetId === g.assetId) || mine.sensors.find((x: any) => x.kind === 'power');
-    if (sensor && typeof g.overloadAlarmPct === 'number' && typeof g.ratedPowerKw === 'number') {
+    const sensor = mine.sensors.find((x: any) => x.assetId === g.assetId);
+    if (!sensor) { skipped++; continue; }
+    if (typeof g.overloadAlarmPct === 'number' && typeof g.ratedPowerKw === 'number') {
       rules.push({ id: uid('rule'), name: `${g.assetId}: overload advisory`, enabled: true, targetKind: 'sensor', targetId: sensor.id, metric: 'value', operator: '>=', threshold: +(g.ratedPowerKw * g.overloadAlarmPct / 100).toFixed(2), severity: 'warning' });
     }
   }
-  return rules;
+  return { rules, skipped };
 }
 
 export function EngineeringConfig() {
@@ -70,10 +70,10 @@ export function EngineeringConfig() {
   };
 
   const generateAlertRules = () => {
-    const rules = rulesFromProfile(data, mine);
-    if (!rules.length) { setMsg('No mappable alert setpoints found in this profile for current assets/sensors. Use Alerts to configure manually.'); return; }
+    const { rules, skipped } = rulesFromProfile(data, mine);
+    if (!rules.length) { setMsg(`No mappable alert setpoints found in this profile for current assets/sensors (${skipped} unmapped setpoint(s) skipped, nothing retargeted). Use Alerts to configure manually.`); return; }
     rules.forEach(r => upsertAlertRule(r));
-    setMsg(`Generated ${rules.length} expert alert rule(s) from profile (review and tune against site basis).`);
+    setMsg(`Generated ${rules.length} expert alert rule(s) from profile${skipped ? `; ${skipped} unmapped setpoint(s) skipped (add site mappings to enable them)` : ''} (review and tune against site basis).`);
   };
 
   const exportConfig = () => {

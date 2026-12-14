@@ -62,7 +62,7 @@ export function AppShell() {
   const [scenarioOpen, setScenarioOpen] = useState(false);
   const [auth, setAuth] = useState<AuthSession | null>(() => loadAuth());
   const [loginName, setLoginName] = useState('');
-  const [loginRole, setLoginRole] = useState<UserRole>('dewatering-engineer');
+  const [loginRole, setLoginRole] = useState<UserRole | null>(null);
 
   useEffect(() => {
     if (auth) {
@@ -72,7 +72,8 @@ export function AppShell() {
   }, [auth, setRole]);
 
   const signIn = () => {
-    const session: AuthSession = { name: loginName.trim() || 'Pilot Operator', role: loginRole, signedInAt: Date.now() };
+    if (!loginRole || !loginName.trim()) return;
+    const session: AuthSession = { name: loginName.trim(), role: loginRole, signedInAt: Date.now() };
     try { localStorage.setItem(AUTH_KEY, JSON.stringify(session)); } catch {}
     setAuth(session);
   };
@@ -117,9 +118,9 @@ export function AppShell() {
         <div className="w-full max-w-md rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 p-4 shadow-lift">
           <div className="mb-2 flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-[2px] border border-signal-cyan bg-ink-800 font-mono text-[11px] font-semibold text-signal-cyanBright">MO</span><div><div className="font-mono text-[11px] uppercase tracking-[0.2em]">Mine OS Pilot Access</div><div className="text-[10px] text-ink-500">Local role-based sign-in (pilot ops). Not enterprise IAM.</div></div></div>
           <div className="space-y-2">
-            <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Operator name</div><input value={loginName} onChange={e => setLoginName(e.target.value)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100" placeholder="e.g. A. Novak" /></label>
-            <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Role</div><select value={loginRole} onChange={e => setLoginRole(e.target.value as UserRole)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100">{ROLES.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
-            <div className="flex gap-1.5 pt-1"><Button variant="primary" onClick={signIn}>Sign in</Button><NavLink to="/" className="inline-flex items-center rounded-[2px] border border-[color:var(--hairline)] px-2 py-1.5 font-mono text-[10px] text-ink-300 hover:text-ink-100">Back</NavLink></div>
+            <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Operator name</div><input value={loginName} onChange={e => setLoginName(e.target.value)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100" placeholder="Your name" /></label>
+            <label className="block"><div className="mb-1 font-mono text-[9px] uppercase tracking-[0.1em] text-ink-500">Role</div><select value={loginRole ?? ''} onChange={e => setLoginRole(e.target.value as UserRole)} className="w-full rounded-[2px] border border-[color:var(--hairline)] bg-ink-950 px-2 py-1.5 text-[12px] text-ink-100"><option value="" disabled>Select a role</option>{ROLES.map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
+            <div className="flex gap-1.5 pt-1"><Button variant="primary" disabled={!loginRole || !loginName.trim()} onClick={signIn}>Sign in</Button><NavLink to="/" className="inline-flex items-center rounded-[2px] border border-[color:var(--hairline)] px-2 py-1.5 font-mono text-[10px] text-ink-300 hover:text-ink-100">Back</NavLink></div>
             <p className="text-[10px] text-ink-500">Session is stored locally for this browser. Core engine/calculations unchanged.</p>
           </div>
         </div>

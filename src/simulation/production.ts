@@ -5,6 +5,7 @@ import type {
   ScenarioOverride,
   Sump,
   SumpId,
+  SumpThreshold,
   SumpRuntimeState,
   ZoneId,
   ZoneRuntimeState,
@@ -13,10 +14,11 @@ import type { MineDefinition } from '../domain/mine';
 import { sumpLevelM, sumpVolumeAtLevel } from './water';
 import { effectiveSump } from './waterNetwork';
 import type { EngineeringOverrides } from '../domain/engineering';
+import { DEFAULT_ASSUMPTIONS } from './assumptions';
 
-export function productionIsScheduled(elapsedSec: number, settings?: EngineeringOverrides): boolean {
-  const hours = settings?.plannedShiftHours ?? 24;
-  const start = settings?.shiftStartHour ?? 0;
+export function productionIsScheduled(elapsedSec: number, settings?: EngineeringOverrides, assumptions: Assumptions = DEFAULT_ASSUMPTIONS): boolean {
+  const hours = settings?.plannedShiftHours ?? assumptions.plannedShiftHours;
+  const start = settings?.shiftStartHour ?? assumptions.shiftStartHour;
   if (!Number.isFinite(hours + start) || hours < 0 || hours > 24 || start < 0 || start >= 24)
     throw new Error('Planned shift must have duration 0–24 h and start in [0,24).');
   return ((elapsedSec / 3600 - start) % 24 + 24) % 24 < hours;
@@ -36,12 +38,8 @@ export function productionIsScheduled(elapsedSec: number, settings?: Engineering
  * integral of the modelled shortfall.
  */
 
-/** Production retained, by the severity of the controlling sump condition. */
-const RESTRICTION_RULES: Array<{ threshold: 'critical' | 'warning' | 'advisory'; ratio: number }> = [
-  { threshold: 'critical', ratio: 0.5 },
-  { threshold: 'warning', ratio: 0.75 },
-  { threshold: 'advisory', ratio: 0.9 },
-];
+/** Severity precedence when several thresholds are crossed (most severe first). */
+const SEVERITY_ORDER: Array<SumpThreshold['severity']> = ['critical', 'warning', 'advisory'];
 
 /** Level above the sump floor at which the given zone floor is submerged. */
 export function zoneFloodLevelM(zone: ProductionZone, sump: Sump): number {
@@ -67,6 +65,7 @@ export function evaluateZone(
   sumpStates: Record<SumpId, SumpRuntimeState>,
   overrides: ScenarioOverride,
   elapsedSec = 0,
+  assumptions: Assumptions = DEFAULT_ASSUMPTIONS,
 ): ZoneEvaluation {
   const definition = mine.sumps.find((s) => s.id === zone.floodControlSumpId);
   const sump = definition ? effectiveSump(definition, overrides) : undefined;
@@ -101,12 +100,12 @@ export function evaluateZone(
     )} m above the ${sump.name} floor).`;
     governingSeverity = 'critical';
   } else {
-    for (const rule of RESTRICTION_RULES) {
-      const threshold = sump.thresholds.find((t) => t.severity === rule.threshold);
-      if (threshold && levelM >= threshold.levelM) {
-        ratio = Math.min(ratio, rule.ratio);
-        governingSeverity = rule.threshold;
-        status = rule.threshold === 'critical' ? 'exposed' : 'degraded';
+    for (const severity of SEVERITY_ORDER) {
+      const threshold = sump.thresholds.find((t) => t.severity === severity);
+      if (threshold && threshold.retainedRatio != null && levelM >= threshold.levelM) {
+        ratio = Math.min(ratio, threshold.retainedRatio);
+        governingSeverity = severity;
+        status = severity === 'critical' ? 'exposed' : 'degraded';
         reason = `${sump.name} at ${levelM.toFixed(2)} m has breached the ${
           threshold.severity
         } threshold (${threshold.levelM.toFixed(2)} m) — production restricted.`;
@@ -121,7 +120,7 @@ export function evaluateZone(
 
   const productionScale = overrides.engineering?.productionLoadScale ?? 1;
   if (productionScale < ratio) { ratio = productionScale; status = 'degraded'; reason = 'Engineer-selected production load curtailment.'; }
-  if (!productionIsScheduled(elapsedSec, overrides.engineering)) {
+  if (!productionIsScheduled(elapsedSec, overrides.engineering, assumptions)) {
     ratio = 0; status = 'standby'; reason = 'Outside the configured planned shift; no production shortfall is accumulated.';
   }
 

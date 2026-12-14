@@ -31,7 +31,7 @@ export function basisIssues(b: EngineeringBasis) {
 }
 export function proofCoverage(mine: MineDefinition, scenario: Scenario, world: WorldState) {
   const ids = [...mine.pumps, ...mine.sumps, ...mine.feeders, ...mine.zones, ...mine.sensors, ...(mine.materialHandling?.routes ?? [])].map(a => a.id);
-  ids.push(mine.plant.id, ...(mine.materialHandling ? ['mat-hoist'] : []), 'site:water', 'site:power', 'site:energy', 'site:production', 'site:quality', 'site:dependencies');
+  ids.push(mine.plant.id, ...(mine.materialHandling?.hoistId ? [mine.materialHandling.hoistId] : []), 'site:water', 'site:power', 'site:energy', 'site:production', 'site:quality', 'site:dependencies');
   const rows = [...new Set(ids)].map(id => {
     const b = engineeringBasis(mine, scenario, world, id);
     const issues = basisIssues(b);

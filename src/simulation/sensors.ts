@@ -141,9 +141,17 @@ export function computeSensorStates(
     }
     result[sensor.id] = state;
   }
-  if (overrides.engineering?.redundantSensor) result['independent-level-smp-201'] = {
-    freshness: 'live', lastValue: world.sumps['smp-201']?.levelM ?? null, ageSec: 0, confidence: 0.98,
-    note: 'Hypothetical independent synthetic level verification; not an installed live instrument.' };
+  if (overrides.engineering?.redundantSensor) {
+    // Hypothetical independent level verification for every sump that has a
+    // configured level sensor. Ids are derived per sump, never literal assets.
+    const levelSensorsBySump = new Map<string, Sensor>();
+    for (const sensor of mine.sensors) if (sensor.kind === 'level' && !levelSensorsBySump.has(sensor.assetId)) levelSensorsBySump.set(sensor.assetId, sensor);
+    for (const [sumpId, levelSensor] of levelSensorsBySump) {
+      result[`independent-level-${sumpId}`] = {
+        freshness: 'live', lastValue: world.sumps[sumpId]?.levelM ?? null, ageSec: 0, confidence: levelSensor.linkQuality,
+        note: 'Hypothetical independent synthetic level verification; not an installed live instrument.' };
+    }
+  }
   return result;
 }
 

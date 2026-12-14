@@ -2,7 +2,7 @@ import type { Scenario, WorldState } from '../domain/types';
 import { stepWorld, mergeAssumptions, type EngineContext } from './engine';
 
 /** Isolated forward evaluation of the canonical kernel, never a second engine. */
-export function projectWorld(ctx: EngineContext, scenario: Scenario, start: WorldState, hours: number, stepSec = 300): WorldState[] {
+export function projectWorld(ctx: EngineContext, scenario: Scenario, start: WorldState, hours: number, stepSec: number = ctx.assumptions.timeStepSeconds): WorldState[] {
   if (!Number.isFinite(hours) || hours < 0 || hours > 48 || !Number.isFinite(stepSec) || stepSec <= 0 || stepSec > 300)
     throw new Error('Projection bounds: 0–48 hours, timestep (0,300] seconds.');
   const effectiveContext = { ...ctx, assumptions: mergeAssumptions(ctx.assumptions, scenario.overrides.assumptions) };

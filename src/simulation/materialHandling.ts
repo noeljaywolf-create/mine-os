@@ -2,10 +2,10 @@ import type { EngineeringOverrides, MaterialFlow, MaterialHandlingModel } from '
 import type { MineDefinition } from '../domain/mine';
 
 export function materialModel(mine: MineDefinition): MaterialHandlingModel {
-  return mine.materialHandling ?? { routes: mine.zones.map(z => ({ id: `material-${z.id}`, name: z.name,
-    zoneIds: [z.id], capacityTph: z.designRateTph, defaultAvailable: true, alternative: false })),
-    hoistCapacityTph: mine.plant.designRateTph, bufferCapacityTonnes: mine.plant.designRateTph,
-    initialBufferTonnes: mine.plant.designRateTph / 2 };
+  // No ore-movement network is configured for this mine: report zero capacity
+  // rather than inventing routes/hoist/buffer ratings in code. Production
+  // sites must supply a MaterialHandlingModel in their mine definition.
+  return mine.materialHandling ?? { routes: [], hoistCapacityTph: 0, bufferCapacityTonnes: 0, initialBufferTonnes: 0 };
 }
 
 /** Deterministic Edmonds–Karp maximum flow. Capacities and flow are consistently t/h. */

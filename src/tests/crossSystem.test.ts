@@ -4,7 +4,7 @@ import { createBaseline } from '../data/scenarios';
 import { createWorld, deriveState, recomputeWorld, stepWorld } from '../simulation/engine';
 import { DependencyGraph } from '../simulation/graph';
 import { DEFAULT_ASSUMPTIONS } from '../simulation/assumptions';
-import { compareStrategies, evaluateStrategy, recoveryStrategies, searchDutyStrategies, STRESS_CASES } from '../simulation/engineeringStudies';
+import { compareStrategies, evaluateStrategy, recoveryStrategies, searchDutyStrategies, stressCases } from '../simulation/engineeringStudies';
 import { projectWorld } from '../simulation/projection';
 import { CHALLENGES, challengeScore, investigate } from '../simulation/investigation';
 import { engineeringBasis } from '../simulation/engineeringEvidence';
@@ -149,7 +149,7 @@ describe('cross-system software verification', () => {
     expect(frames.find(w => w.zones['zone-north'].operatingRatio < 1)!.clock.elapsedSec).toBeGreaterThan(0);
     expect(frames.at(-1)!.deferredTonnes).toBeGreaterThan(0);
   });
-  it.each(STRESS_CASES.map(c => [c.label, c.patch] as const))('conserves mass under combined stress: %s', (_label, patch) => {
+  it.each(stressCases(MINE).map(c => [c.label, c.patch] as const))('conserves mass under combined stress: %s', (_label, patch) => {
     const s = scenario(); s.overrides = { ...s.overrides, ...patch };
     const frames = projectWorld(ctx, s, createWorld(ctx, s, 0), 2);
     for (const w of frames.slice(1)) {

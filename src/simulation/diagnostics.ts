@@ -1,6 +1,6 @@
 import type { Scenario, ScenarioOverride, WorldState } from '../domain/types';
 import type { EngineContext } from './engine';
-import { defaultPipe, effectivePipe } from './hydraulics';
+import { configuredPipe, effectivePipe, invalidPipe } from './hydraulics';
 import { computeFeederStates, computePumpStates } from './plant';
 import { patchedScenario } from './engineeringStudies';
 
@@ -28,7 +28,7 @@ export function investigate(ctx: EngineContext, input: Scenario, world: WorldSta
   if (!pump || !world.pumps[pumpId]) throw new Error(`Investigation requires a registered pump: ${pumpId}`);
   const actual = world.pumps[pumpId]; const sump = world.sumps[pump.sumpId];
   if (!sump) throw new Error(`Investigation requires a registered sump: ${pump.sumpId}`);
-  const base = defaultPipe(pump); const e = scenario.overrides.engineering ?? {};
+  const base = configuredPipe(ctx.mine, pump.sumpId) ?? invalidPipe(); const e = scenario.overrides.engineering ?? {};
   const pipe = effectivePipe(ctx.mine, scenario.overrides, pump.sumpId, world.sumps);
   const resistancePatch: Partial<ScenarioOverride> = { engineering: { pipes: { [pump.sumpId]: {
     diameterM: base.diameterM / (e.dischargeScale ?? 1), lengthM: base.lengthM, roughnessM: base.roughnessM,

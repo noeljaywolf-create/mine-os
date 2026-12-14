@@ -22,6 +22,22 @@ export const DEFAULT_ASSUMPTIONS: Assumptions = {
   pumpDegradationPerHour: 0.0004,
   crewCalloutCostUSD: 2400,
   energyTariffUSDPerKwh: 0.14,
+  plannedShiftHours: 24,
+  shiftStartHour: 0,
+  inflowNoiseAmplitude: 0.03,
+  maxInflowUncertaintyPct: 90,
+  degradedUncertaintyMultiplier: 2,
+  recoveryThroughputFraction: 0.95,
+  recoverySustainSec: 900,
+  recoveryMaxSampleGapSec: 300,
+  recoveryStorageToleranceM3: 0.01,
+  pumpDegradedHealthThreshold: 0.65,
+  maximumPumpSwitches: 2,
+  requiredReservePumps: 0,
+  forecastLevelSensorWeight: 0.7,
+  forecastPressureSensorWeight: 0.3,
+  staleFreshnessFactor: 0.45,
+  expiredFreshnessFactor: 0.1,
 };
 
 export const ASSUMPTION_LABELS: Record<keyof Assumptions, string> = {
@@ -37,6 +53,22 @@ export const ASSUMPTION_LABELS: Record<keyof Assumptions, string> = {
   pumpDegradationPerHour: 'Pump degradation per operating hour',
   crewCalloutCostUSD: 'Crew call-out cost (USD)',
   energyTariffUSDPerKwh: 'Electrical tariff (USD per kWh)',
+  plannedShiftHours: 'Planned shift (hours per day)',
+  shiftStartHour: 'Shift start hour (sim clock)',
+  inflowNoiseAmplitude: 'Deterministic inflow noise amplitude',
+  maxInflowUncertaintyPct: 'Maximum inflow uncertainty band (%)',
+  degradedUncertaintyMultiplier: 'Uncertainty widening when instrumentation is degraded',
+  recoveryThroughputFraction: 'Recovery throughput fraction required',
+  recoverySustainSec: 'Recovery sustain time (seconds)',
+  recoveryMaxSampleGapSec: 'Maximum recovery sample gap (seconds)',
+  recoveryStorageToleranceM3: 'Recovery storage tolerance (m³)',
+  pumpDegradedHealthThreshold: 'Pump condition classified as degraded below',
+  maximumPumpSwitches: 'Maximum pump switches in a strategy comparison',
+  requiredReservePumps: 'Required standby reserve in a strategy comparison',
+  forecastLevelSensorWeight: 'Forecast weight for level sensor contributions',
+  forecastPressureSensorWeight: 'Forecast weight for pressure sensor contributions',
+  staleFreshnessFactor: 'Confidence factor for stale contributions',
+  expiredFreshnessFactor: 'Confidence factor for expired contributions',
 };
 
 export const ASSUMPTION_DESCRIPTIONS: Record<keyof Assumptions, string> = {
@@ -62,4 +94,36 @@ export const ASSUMPTION_DESCRIPTIONS: Record<keyof Assumptions, string> = {
     'One-off cost of mobilising a response crew, applied when a mitigation is executed.',
   energyTariffUSDPerKwh:
     'Illustrative industrial tariff used to convert modelled pumping energy into a cost figure.',
+  plannedShiftHours:
+    'Default scheduled production hours per day when a scenario does not set its own shift.',
+  shiftStartHour:
+    'Sim-clock hour at which the planned shift starts, used with the planned shift duration.',
+  inflowNoiseAmplitude:
+    'Amplitude of the deterministic per-step inflow variation applied to each sump.',
+  maxInflowUncertaintyPct:
+    'Cap applied to the modelled inflow uncertainty band percentage.',
+  degradedUncertaintyMultiplier:
+    'Factor by which the uncertainty band widens when contributing instrumentation is degraded.',
+  recoveryThroughputFraction:
+    'Zone and plant throughput fraction that must be restored to confirm recovery.',
+  recoverySustainSec:
+    'How long recovery conditions must hold continuously before recovery is confirmed.',
+  recoveryMaxSampleGapSec:
+    'Largest sampled-frame gap permitted inside a recovery confirmation window.',
+  recoveryStorageToleranceM3:
+    'Tolerance on storage growth permitted inside a recovery confirmation window.',
+  pumpDegradedHealthThreshold:
+    'Pump condition below which runtime status is classified as degraded.',
+  maximumPumpSwitches:
+    'Default switching constraint applied in recovery strategy comparisons when a scenario does not set its own.',
+  requiredReservePumps:
+    'Default conditional standby reserve required in strategy comparisons when a scenario does not set its own.',
+  forecastLevelSensorWeight:
+    'Weight given to a level sensor in a sump forecast confidence index.',
+  forecastPressureSensorWeight:
+    'Weight given to a pressure sensor in a sump forecast confidence index.',
+  staleFreshnessFactor:
+    'Factor applied to a stale sensor confidence when weighting forecast confidence.',
+  expiredFreshnessFactor:
+    'Factor applied to an expired sensor confidence when weighting forecast confidence.',
 };

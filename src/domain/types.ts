@@ -9,7 +9,7 @@
  * ALL DATA IN THIS DEMONSTRATION IS SYNTHETIC.
  */
 
-import type { EngineeringOverrides, HydraulicResult, MaterialFlow, MaterialLedger, WaterLedger } from './engineering';
+import type { EngineeringOverrides, HydraulicResult, MaterialFlow, MaterialLedger, PipeModel, WaterLedger } from './engineering';
 export type MineId = string;
 export type LevelId = string;
 export type ZoneId = string;
@@ -107,6 +107,12 @@ export interface ElectricalFeeder {
   capacityKva: number;
   /** Present connected load in kW. */
   connectedLoadKw: number;
+  /** Non-pump services demand (kW) allocated from this feeder's budget. Site configuration. */
+  servicesLoadKw?: number;
+  /** Power factor for kVA→kW conversion on this feeder. Site configuration. */
+  powerFactor?: number;
+  /** Supply fraction when this feeder is degraded. Site configuration. */
+  degradedSupplyRatio?: number;
   status: FeederStatus;
   /** Synthetic segment geometry for the twin. */
   twinPolyline: Array<[number, number]>;
@@ -137,6 +143,18 @@ export interface Pump {
   powerRequiredKw: number;
   /** Vertical lift the pump must achieve. */
   liftHeadM: number;
+  /** Shutoff/rated head ratio of the synthetic duty curve. Site/equipment configuration. */
+  shutoffHeadRatio?: number;
+  /** Maximum permitted speed ratio (VSD bound). Equipment configuration. */
+  maxSpeedRatio?: number;
+  /** Flow validity envelope as a multiple of rated-speed duty flow. Equipment configuration. */
+  maxFlowRatio?: number;
+  /** Wire-to-water efficiency falloff coefficient away from rated duty. Equipment configuration. */
+  efficiencyFalloff?: number;
+  /** Floor applied to duty efficiency in the curve model. Equipment configuration. */
+  minEfficiency?: number;
+  /** Load-allocation priority (lower allocated first). Site configuration. */
+  loadPriority?: number;
   twinPosition: { x: number; y: number };
   /** Free-text engineering notes surfaced in the asset profile. */
   notes: string;
@@ -152,6 +170,8 @@ export interface SumpThreshold {
   /** Water level above the sump floor in metres. */
   levelM: number;
   severity: SumpSeverity;
+  /** Fraction of design throughput retained while this threshold governs. Site policy configuration. */
+  retainedRatio?: number;
 }
 
 export interface Sump {
@@ -174,6 +194,8 @@ export interface Sump {
   rainfallSensitiveFraction: number;
   /** Elevation of the lowest production floor this sump protects (m, mine datum). */
   protectedElevationM: number;
+  /** Configured discharge main for this sump station. Site/equipment configuration. */
+  dischargePipe?: PipeModel;
   thresholds: SumpThreshold[];
   twinPolygon: Array<[number, number]>;
   twinPosition: { x: number; y: number };
@@ -412,7 +434,23 @@ export type AssumptionKey =
   | 'sensorConfidenceDiscount'
   | 'pumpDegradationPerHour'
   | 'crewCalloutCostUSD'
-  | 'energyTariffUSDPerKwh';
+  | 'energyTariffUSDPerKwh'
+  | 'plannedShiftHours'
+  | 'shiftStartHour'
+  | 'inflowNoiseAmplitude'
+  | 'maxInflowUncertaintyPct'
+  | 'degradedUncertaintyMultiplier'
+  | 'recoveryThroughputFraction'
+  | 'recoverySustainSec'
+  | 'recoveryMaxSampleGapSec'
+  | 'recoveryStorageToleranceM3'
+  | 'pumpDegradedHealthThreshold'
+  | 'maximumPumpSwitches'
+  | 'requiredReservePumps'
+  | 'forecastLevelSensorWeight'
+  | 'forecastPressureSensorWeight'
+  | 'staleFreshnessFactor'
+  | 'expiredFreshnessFactor';
 
 export interface Assumptions {
   valuePerTonneUSD: number;
@@ -427,6 +465,38 @@ export interface Assumptions {
   pumpDegradationPerHour: number;
   crewCalloutCostUSD: number;
   energyTariffUSDPerKwh: number;
+  /** Scheduled production hours per day when no scenario override is set. Site policy. */
+  plannedShiftHours: number;
+  /** Hour of day (sim clock) at which the planned shift starts. Site policy. */
+  shiftStartHour: number;
+  /** Deterministic inflow noise amplitude (fraction). Model configuration. */
+  inflowNoiseAmplitude: number;
+  /** Cap on modelled inflow uncertainty (%). Model configuration. */
+  maxInflowUncertaintyPct: number;
+  /** Multiplier widening the uncertainty band when instrumentation is degraded. */
+  degradedUncertaintyMultiplier: number;
+  /** Throughput fraction required to confirm recovered operation. */
+  recoveryThroughputFraction: number;
+  /** Seconds recovery conditions must be sustained to confirm. */
+  recoverySustainSec: number;
+  /** Maximum sampled-frame gap allowed inside a recovery confirmation window (s). */
+  recoveryMaxSampleGapSec: number;
+  /** Storage-growth tolerance (m3) inside recovery confirmation. */
+  recoveryStorageToleranceM3: number;
+  /** Pump condition below which runtime status is classified degraded. */
+  pumpDegradedHealthThreshold: number;
+  /** Default maximum pump mode switches in a recovery strategy comparison. */
+  maximumPumpSwitches: number;
+  /** Default conditional standby reserve required in strategy comparisons. */
+  requiredReservePumps: number;
+  /** Forecast confidence weight for a level sensor contribution. */
+  forecastLevelSensorWeight: number;
+  /** Forecast confidence weight for a pressure sensor contribution. */
+  forecastPressureSensorWeight: number;
+  /** Confidence factor applied to stale sensor contributions. */
+  staleFreshnessFactor: number;
+  /** Confidence factor applied to expired sensor contributions. */
+  expiredFreshnessFactor: number;
 }
 
 export interface SimulationClock {

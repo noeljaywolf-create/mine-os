@@ -22,6 +22,7 @@ import { useAnalytics, useAssumptions, useDerived, useForecasts } from '../store
 
 import { useMineStore as useStore } from '../store/mineStore';
 import { formatDurationHours, formatMoney, formatTonnes } from '../domain/units';
+import { primaryZone } from '../domain/siteRoles';
 
 export function Production() {
   const mine = useStore((s) => s.mine);
@@ -57,7 +58,7 @@ export function Production() {
         </div>
       </ModuleHeader>
       <MaterialHandlingPanel />
-      <div className="my-3 flex flex-wrap gap-2"><EngineeringBasis assetId="site:production" /><EngineeringBasis assetId="zone-north" /></div>
+      <div className="my-3 flex flex-wrap gap-2"><EngineeringBasis assetId={mine.plant.id} /><EngineeringBasis assetId={primaryZone(mine)?.id ?? mine.plant.id} /></div>
 
       <MetricGrid cols={5}>
         <MetricCell>

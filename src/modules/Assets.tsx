@@ -60,7 +60,7 @@ export function Assets() {
             size="sm"
             variant="outline"
             disabled={!capabilities.can('report.export')}
-            onClick={() => exportJson('kestrel-asset-register.json', mine.assets.map((asset) => ({ ...asset, state: derived.assetStates[asset.id] })))}
+            onClick={() => exportJson(`${mine.id}-asset-register.json`, mine.assets.map((asset) => ({ ...asset, state: derived.assetStates[asset.id] })))}
           >
             <Download size={11} /> Export register
           </Button>

@@ -20,9 +20,26 @@ export interface PlantDefinition {
   designRateTph: number;
   /** Share of production that must reach the plant to sustain site rate. */
   criticalSharePct: number;
+  /** Feeder whose services allocation gates processing power. Site configuration. */
+  feederId?: string;
   levelId: string;
   twinPosition: { x: number; y: number };
   description: string;
+}
+
+/** Site electrical supply configuration. All values are site data, never code defaults. */
+export interface ElectricalSupply {
+  utilityName: string;
+  /** Total upstream utility source budget (kW). */
+  utilityCapacityKw: number;
+  /** Configured backup generator rating (kW) used when no scenario override is set. */
+  generatorCapacityKw: number;
+  /** Default power factor for kVA→kW conversion. */
+  powerFactor: number;
+  /** Supply fraction applied to a degraded feeder. */
+  degradedSupplyRatio: number;
+  /** Minimum supply ratio floor in feeder overload rationing. */
+  minSupplyRatio: number;
 }
 
 /**
@@ -34,6 +51,8 @@ export interface PlantDefinition {
  */
 export interface MineDefinition {
   materialHandling?: MaterialHandlingModel;
+  /** Site electrical supply configuration. */
+  electricalSupply?: ElectricalSupply;
   id: string;
   name: string;
   location: string;

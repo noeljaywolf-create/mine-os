@@ -110,7 +110,7 @@ export function DigitalTwin() {
               </div>
             }
           >
-            Kestrel Ridge · synthetic dependency graph
+            {mine.name} · synthetic dependency graph
           </PanelTitle>
           <DependencyGraph
             height={610}

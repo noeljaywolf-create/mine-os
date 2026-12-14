@@ -2,7 +2,8 @@
 import { Badge, Button, Field, Notice, Panel, Range, Select, Metric, MetricGrid, MetricCell } from '../design-system';
 import { useActiveScenario, useDerived, useDisplayWorld } from '../store/hooks';
 import { useMineStore } from '../store/mineStore';
-import { curveSamples, defaultPipe, effectivePipe, type CurvePump } from '../simulation/hydraulics';
+import { configuredPipe, curveSamples, effectivePipe, invalidPipe, type CurvePump } from '../simulation/hydraulics';
+import { dutyPump } from '../domain/siteRoles';
 import { EChart } from './EChart';
 import { EngineeringBasis } from './EngineeringBasis';
 import { NoDataState } from './NoDataState';
@@ -19,18 +20,20 @@ export function HydraulicAnalyser() {
   const world = useDisplayWorld();
   const derived = useDerived();
   const [message, setMessage] = useState('');
-  const pump = mine.pumps.find(p => p.id === selected) ?? mine.pumps.find(p => p.id === 'pmp-201') ?? mine.pumps[0];
+  const selectedSumpId = useMineStore(s => s.selection.sumpId);
+  const pump = mine.pumps.find(p => p.id === selected) ?? dutyPump(mine, selectedSumpId ?? undefined) ?? dutyPump(mine) ?? mine.pumps[0];
   const state = pump ? derived.pumpStates[pump.id] : undefined;
   const scenarioInputs = replay ? world.scenarioSnapshot ?? scenario.overrides : scenario.overrides;
-  const pipe = pump ? { ...defaultPipe(mine.pumps.find(p => p.sumpId === pump.sumpId) ?? pump), ...scenarioInputs.engineering?.pipes?.[pump.sumpId] }
-    : { lengthM: 0, diameterM: 0.2, roughnessM: 0.00015, minorK: 6, valveOpen: 1, staticHeadM: 0, backPressureKpa: 0, destinationSumpId: null, configuration: 'parallel' as const };
+  const pipe = pump ? { ...(configuredPipe(mine, pump.sumpId) ?? invalidPipe()), ...scenarioInputs.engineering?.pipes?.[pump.sumpId] } : invalidPipe();
   const plotPipe = pump ? effectivePipe(mine, scenarioInputs, pump.sumpId, world.sumps) : pipe;
   const curves = pump ? mine.pumps.filter(p => p.sumpId === pump.sumpId && derived.pumpStates[p.id]?.mode === 'running' && derived.pumpStates[p.id]?.powered)
     .map(p => ({ ratedFlowM3h: p.ratedFlowM3h, ratedHeadM: p.ratedHeadM,
       efficiency: scenarioInputs.pumpOverrides[p.id]?.efficiency ?? p.efficiency,
       speedRatio: derived.pumpStates[p.id]?.hydraulic?.effectiveSpeedRatio ?? scenarioInputs.pumpOverrides[p.id]?.speedRatio ?? 1,
       health: scenarioInputs.pumpOverrides[p.id]?.health ?? p.health,
-      curveScale: scenarioInputs.pumpOverrides[p.id]?.curveScale ?? 1 } satisfies CurvePump)) : [];
+      curveScale: scenarioInputs.pumpOverrides[p.id]?.curveScale ?? 1,
+      shutoffHeadRatio: p.shutoffHeadRatio, maxSpeedRatio: p.maxSpeedRatio, maxFlowRatio: p.maxFlowRatio,
+      efficiencyFalloff: p.efficiencyFalloff, minEfficiency: p.minEfficiency } satisfies CurvePump)) : [];
   const series = curveSamples(curves, plotPipe, pump ? mine.pumps.filter(p => p.sumpId === pump.sumpId).reduce((q, p) => q + p.ratedFlowM3h, 0) * 1.3 : 0);
   const stationFlow = pump ? mine.pumps.filter(p => p.sumpId === pump.sumpId).reduce((q, p) => q + (derived.pumpStates[p.id]?.dischargeContributionM3h ?? 0), 0) : 0;
   const pumpSump = pump ? mine.sumps.find(s => s.id === pump.sumpId) : undefined;

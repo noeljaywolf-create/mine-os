@@ -14,7 +14,7 @@ const base: Pick<EngineeringBasis, 'modelVersion' | 'quality' | 'assumptions' | 
 };
 export function recoveryBasis(result: Study, assumptions: Assumptions): EngineeringBasis {
   return { ...base, title: `${result.strategy.label} — achieved recovery and consequences`, quantity: 'Recovery time, estimated energy/response cost and production exposure',
-    equation: 'trecovery = first sampled window with zones ≥ 95%, plant ≥ 95%, storage below warning and non-growing, sustained ≥ 900 s; cost = ΣΔenergyCost + response; exposure = ΔTdeferred × value/t',
+    equation: `trecovery = first sampled window with zones ≥ ${(result.recovery.criteria.throughputFraction * 100).toFixed(0)}%, plant ≥ ${(result.recovery.criteria.throughputFraction * 100).toFixed(0)}%, storage below warning and non-growing, sustained ≥ ${result.recovery.criteria.sustainSec} s; cost = ΣΔenergyCost + response; exposure = ΔTdeferred × value/t`,
     inputs: [
       { name: 'Achieved recovery onset', value: result.recovery.achievedAtHours ?? 'Not confirmed within horizon', unit: 'h from study start', source: 'recovery.ts achievedRecovery, actual projected frames' },
       { name: 'Recovery confirmed', value: result.recovery.confirmedAtHours ?? 'Not confirmed', unit: 'h from study start', source: 'End of sustained sampled recovery window' },

@@ -31,6 +31,7 @@ import {
 import { useMineStore } from '../store/mineStore';
 import { formatTimestamp } from '../domain/units';
 import type { EngineeringDecision } from '../domain/types';
+import { primarySump } from '../domain/siteRoles';
 
 const STATUS_TONE: Record<EngineeringDecision['status'], 'neutral' | 'green' | 'red' | 'amber'> = {
   proposed: 'amber',
@@ -54,7 +55,7 @@ export function Decisions() {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<'all' | EngineeringDecision['status']>('all');
   const [selectedId, setSelectedId] = useState<string | null>(decisions[0]?.id ?? null);
-  const [sumpId, setSumpId] = useState(mine.sumps[1]?.id ?? mine.sumps[0]?.id ?? '');
+  const [sumpId, setSumpId] = useState(primarySump(mine)?.id ?? mine.sumps[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [statement, setStatement] = useState('');
   const [rationale, setRationale] = useState('');
@@ -92,7 +93,7 @@ export function Decisions() {
               size="sm"
               variant="outline"
               disabled={!capabilities.can('report.export')}
-              onClick={() => exportDecisions(decisions)}
+              onClick={() => exportDecisions(decisions, mine.id)}
             >
               <Download size={11} /> Export ledger
             </Button>
@@ -369,14 +370,14 @@ export function Decisions() {
   );
 }
 
-function exportDecisions(decisions: EngineeringDecision[]) {
+function exportDecisions(decisions: EngineeringDecision[], mineId: string) {
   const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), decisions }, null, 2)], {
     type: 'application/json',
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'kestrel-decision-ledger.json';
+  link.download = `${mineId}-decision-ledger.json`;
   link.click();
   URL.revokeObjectURL(url);
 }
