@@ -23,6 +23,7 @@ import { Forecast } from './modules/Forecast';
 import { Assets } from './modules/Assets';
 import { Telemetry } from './modules/Telemetry';
 import { Decisions } from './modules/Decisions';
+import { Investigations } from './modules/Investigations';
 import { Analytics } from './modules/Analytics';
 import { Governance } from './modules/Governance';
 import { EngineeringLab } from './modules/EngineeringLab';
@@ -51,6 +52,7 @@ function Root() {
           <Route path="assets" element={<Assets />} />
           <Route path="telemetry" element={<Telemetry />} />
           <Route path="decisions" element={<Decisions />} />
+          <Route path="investigations" element={<Investigations />} />
           <Route path="analytics" element={<Analytics />} />
           <Route path="governance" element={<Governance />} />
           <Route path="engineering" element={<EngineeringLab />} />

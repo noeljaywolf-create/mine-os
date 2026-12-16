@@ -5,6 +5,7 @@ import {
   Boxes,
   ClipboardList,
   Factory,
+  FileSearch,
   FlaskConical,
   Mountain,
   Network,
@@ -35,6 +36,7 @@ export type ModuleId =
   | 'assets'
   | 'telemetry'
   | 'decisions'
+  | 'investigations'
   | 'analytics'
   | 'governance';
 
@@ -198,6 +200,17 @@ export const MODULES: ModuleDefinition[] = [
     icon: ClipboardList,
     capability: 'view.analytics',
     description: 'The reasoning trail behind every intervention, with evidence.',
+    product: 'core',
+  },
+  {
+    id: 'investigations',
+    path: '/app/investigations',
+    label: 'Investigations (Backend)',
+    short: 'Investigations',
+    group: 'Operate',
+    icon: FileSearch,
+    capability: 'view.mission-control',
+    description: 'Persistent investigations from the MINE OS backend API (PostgreSQL authoritative).',
     product: 'core',
   },
   {
