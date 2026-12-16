@@ -1,0 +1,72 @@
+-- MINE OS API database schema (Postgres 14+).
+-- Apply with: psql "$DATABASE_URL" -f schema.sql
+-- The in-memory repository in src/store.ts implements the same contract for
+-- development/tests; this schema is the production persistence target.
+-- Principles: append-only audit, soft deletion for operational records,
+-- optimistic locking via investigations.version, idempotency keys with TTL.
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS sites (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id          TEXT PRIMARY KEY,
+  key_hash    TEXT NOT NULL UNIQUE,           -- SHA-256 hex digest; plaintext secrets never stored
+  role        TEXT NOT NULL CHECK (role IN ('viewer', 'operator', 'engineer', 'admin')),
+  sites       TEXT[] NOT NULL DEFAULT '{}',   -- empty = all sites (admin keys only)
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revoked_at  TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS investigations (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  site_id       TEXT NOT NULL REFERENCES sites(id),
+  title         TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
+  status        TEXT NOT NULL DEFAULT 'created'
+                CHECK (status IN ('created', 'planning', 'awaiting_approval', 'completed', 'rejected', 'cancelled')),
+  trigger       JSONB NOT NULL DEFAULT '{}'::jsonb,
+  snapshot_id   TEXT,
+  agent_ids     TEXT[] NOT NULL DEFAULT '{}',
+  created_by    TEXT NOT NULL,
+  version       INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS investigations_site_created_idx
+  ON investigations (site_id, created_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS investigations_site_status_idx
+  ON investigations (site_id, status) WHERE deleted_at IS NULL;
+
+-- Append-only audit trail. Application role must have no UPDATE/DELETE here.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actor_id    TEXT NOT NULL,
+  role        TEXT NOT NULL,
+  site_id     TEXT,
+  action      TEXT NOT NULL,
+  outcome     TEXT NOT NULL,
+  request_id  TEXT NOT NULL,
+  metadata    JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS audit_log_at_idx ON audit_log (at DESC);
+CREATE INDEX IF NOT EXISTS audit_log_actor_idx ON audit_log (actor_id, at DESC);
+
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  actor_id      TEXT NOT NULL,
+  idem_key      TEXT NOT NULL,
+  request_hash  TEXT NOT NULL,
+  status        INTEGER NOT NULL,
+  response_body TEXT NOT NULL,
+  expires_at    TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (actor_id, idem_key)
+);
+CREATE INDEX IF NOT EXISTS idempotency_expires_idx ON idempotency_keys (expires_at);
+
+-- Retention: delete expired idempotency keys periodically; audit_log and
+-- investigations are retained per site records-retention policy (soft delete only).

@@ -3,6 +3,14 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "workspaces": [
+    "apps/api",
+    "apps/core-runtime",
+    "packages/contracts",
+    "packages/agents",
+    "packages/engineering-core",
+    "packages/ml"
+  ],
   "description": "MINE OS — Industrial Operational Intelligence & Mine Resilience Platform (demonstration build)",
   "scripts": {
     "dev": "vite",

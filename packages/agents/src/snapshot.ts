@@ -119,7 +119,7 @@ export function listPumpIssues(pumps: Record<string, any>): Array<{ id: string; 
     const issues: Array<{ id: string; reason: string; p: any }> = [];
     const status = String(p?.status ?? '').toLowerCase();
     if (!pumpAvailable(p) || ['degraded', 'failed', 'blocked', 'offline'].includes(status)) {
-      issues.push({ id, reason: String(p?.statusReason ?? p?.reason ?? status || 'unavailable/degraded'), p });
+      issues.push({ id, reason: String((p?.statusReason ?? p?.reason ?? status) || 'unavailable/degraded'), p });
     }
     const cond = num(p?.condition ?? p?.health, NaN);
     if (Number.isFinite(cond) && cond < 0.7) issues.push({ id, reason: `low condition/health ${(cond * 100).toFixed(0)}%`, p });

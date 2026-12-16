@@ -1,13 +1,36 @@
-import Fastify from 'fastify';
-// Gate A skeleton: authenticated API boundary, investigations/commands, idempotency & policy gateway hooks to be wired.
+import { buildApp } from './app.js';
+import { parseApiKeysEnv } from './auth.js';
 
-const app = Fastify({ logger: true });
+const production = process.env['NODE_ENV'] === 'production';
+const apiKeys = parseApiKeysEnv(process.env['MINEOS_API_KEYS_JSON']);
 
-app.get('/health', async () => ({ status: 'ok', service: 'mine-os-api', gate: 'A-skeleton' }));
+if (production && apiKeys.length === 0) {
+  // Fail closed: a production API without configured keys would be wide open.
+  console.error('FATAL: NODE_ENV=production requires MINEOS_API_KEYS_JSON with at least one API key.');
+  process.exit(1);
+}
+if (!production && apiKeys.length === 0) {
+  console.warn('WARNING: no API keys configured — development fallback authentication is active. Do not expose this instance.');
+}
 
-// Placeholder routes (to be implemented with Postgres persistence, Temporal client, OPA/policy checks)
-app.get('/investigations', async () => ({ investigations: [] }));
-app.post('/investigations', async (req) => ({ accepted: true, note: 'Investigation creation to be wired to Core runtime (Temporal)', input: req.body }));
+const corsOrigins = (process.env['CORS_ORIGINS'] ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const rateLimitPerMin = Number(process.env['RATE_LIMIT_PER_MIN'] ?? 120);
 
-const port = Number(process.env.PORT || 8787);
-app.listen({ port, host: '0.0.0.0' }).catch((err) => { app.log.error(err); process.exit(1); });
+const app = buildApp({ apiKeys, production, corsOrigins, rateLimitPerMin, logger: true });
+
+const port = Number(process.env['PORT'] ?? 8787);
+const host = process.env['HOST'] ?? '0.0.0.0';
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, () => {
+    app.close().then(() => process.exit(0)).catch(() => process.exit(1));
+  });
+}
+
+app.listen({ port, host }).catch((err) => {
+  app.log.error(err);
+  process.exit(1);
+});

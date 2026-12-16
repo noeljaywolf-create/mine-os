@@ -1,4 +1,4 @@
-import { proxyActivities, defineQuery, setHandler, condition } from '@temporalio/workflow';
+import { proxyActivities, defineQuery, defineSignal, setHandler, condition } from '@temporalio/workflow';
 import type * as activities from '../activities/index';
 
 // Deterministic orchestration: checks plan, enforces budgets, schedules work, persists state transitions via activities.
@@ -6,7 +6,11 @@ import type * as activities from '../activities/index';
 
 const { plannerReview, executeSpecialistTask, evaluatePolicy } = proxyActivities<typeof activities>({
   startToCloseTimeout: '1 minute',
+  retry: { maximumAttempts: 3 },
 });
+
+export interface ApprovalDecision { approved: boolean; by?: string; reason?: string; }
+export const approvalSignal = defineSignal<[decision: ApprovalDecision]>('approval');
 
 export interface InvestigationInput {
   investigationId: string;
@@ -22,8 +26,9 @@ export const stateQuery = defineQuery<string>('state');
 
 export async function investigationWorkflow(input: InvestigationInput): Promise<any> {
   let state = 'created';
-  let approval: any = null;
+  let approval: ApprovalDecision | null = null;
   setHandler(stateQuery, () => state);
+  setHandler(approvalSignal, (decision: ApprovalDecision) => { approval = decision; });
 
   state = 'planning';
   const review = await plannerReview({ investigation: input, evidence: [], reports: [] });
@@ -69,7 +74,8 @@ export async function investigationWorkflow(input: InvestigationInput): Promise<
 
   state = 'awaiting_approval';
   await condition(() => approval !== null, '7 days').catch(() => { /* timeout/paused handling in production */ });
-  if (!approval?.approved) { state = 'rejected'; return { state, review, reports, evidence, scenario, approval }; }
+  const decision = approval as ApprovalDecision | null;
+  if (!decision?.approved) { state = 'rejected'; return { state, review, reports, evidence, scenario, approval: decision }; }
 
   state = 'revalidating';
   const policy = await evaluatePolicy({ investigationId: input.investigationId, approval, reports });
