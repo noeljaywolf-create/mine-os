@@ -207,6 +207,37 @@ test('OIDC role mapping is token-exact: "non-admins" cannot escalate, "ROLE_ENGI
   await app.close();
 });
 
+test('security headers are present on API responses', async () => {
+  const app = oidcApp();
+  const res = await app.inject({ method: 'GET', url: '/health' });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['x-content-type-options'], 'nosniff');
+  assert.equal(res.headers['x-frame-options'], 'DENY');
+  assert.equal(res.headers['referrer-policy'], 'no-referrer');
+  assert.match(String(res.headers['content-security-policy']), /default-src 'none'/);
+  assert.match(String(res.headers['strict-transport-security']), /max-age=31536000/);
+  await app.close();
+});
+
+test('metrics: admin-only Prometheus output with request counters', async () => {
+  const app = buildApp({
+    apiKeys: [
+      { id: 'op-1', keyHash: hashApiKey('operator-secret'), role: 'operator', sites: ['site-a'] },
+      { id: 'admin-1', keyHash: hashApiKey('admin-secret'), role: 'admin', sites: [] },
+    ],
+    production: true,
+  });
+  await app.inject({ method: 'GET', url: '/investigations', headers: { authorization: 'Bearer operator-secret', 'x-site-id': 'site-a' } });
+  const asOperator = await app.inject({ method: 'GET', url: '/metrics', headers: { authorization: 'Bearer operator-secret' } });
+  assert.equal(asOperator.statusCode, 403);
+  const asAdmin = await app.inject({ method: 'GET', url: '/metrics', headers: { authorization: 'Bearer admin-secret' } });
+  assert.equal(asAdmin.statusCode, 200);
+  assert.match(asAdmin.body, /mineos_http_requests_total\{method="GET",route="\/investigations",status="200"\} 1/);
+  assert.match(asAdmin.body, /mineos_http_request_duration_seconds_count\{route="\/investigations"\} 1/);
+  assert.match(asAdmin.body, /mineos_uptime_seconds \d+/);
+  await app.close();
+});
+
 test('OIDC verifier fetches discovery + JWKS over HTTP from a local IdP stand-in', async () => {
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
@@ -231,6 +262,34 @@ test('OIDC verifier fetches discovery + JWKS over HTTP from a local IdP stand-in
     assert.equal(actor?.via, 'oidc');
     const wrongIssuer = signToken(baseClaims({ sub: 'http-user' }));
     assert.equal(await verifier.verify(wrongIssuer), null);
+  } finally {
+    server.close();
+  }
+});
+
+test('OIDC verifier reloads JWKS once on unknown kid (key rotation)', async () => {
+  let jwksHits = 0;
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    if (req.url?.startsWith('/.well-known/openid-configuration')) {
+      res.end(JSON.stringify({ issuer: origin, jwks_uri: `${origin}/jwks` }));
+    } else if (req.url === '/jwks') {
+      jwksHits += 1;
+      // First fetch serves a stale/empty key set; rotation publishes ours next.
+      res.end(JSON.stringify({ keys: jwksHits === 1 ? [] : [jwk] }));
+    } else {
+      res.statusCode = 404;
+      res.end('{}');
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    const verifier = new OidcVerifier({ issuer: `http://127.0.0.1:${port}`, audience: AUDIENCE });
+    const actor = await verifier.verify(signToken(baseClaims({ iss: `http://127.0.0.1:${port}`, sub: 'rotated-user' })));
+    assert.equal(actor?.id, 'rotated-user');
+    assert.ok(jwksHits >= 2, `expected a reload, hits=${jwksHits}`);
   } finally {
     server.close();
   }

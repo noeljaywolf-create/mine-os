@@ -32,7 +32,14 @@ if (!databaseUrl) {
 let repository: InvestigationRepository;
 let rateLimiter: RateLimiter;
 if (databaseUrl) {
-  const pool = new Pool({ connectionString: databaseUrl, max: Number(process.env['PG_POOL_MAX'] ?? 10) });
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    max: Number(process.env['PG_POOL_MAX'] ?? 10),
+    connectionTimeoutMillis: Number(process.env['PG_CONN_TIMEOUT_MS'] ?? 5000),
+    query_timeout: Number(process.env['PG_QUERY_TIMEOUT_MS'] ?? 10000),
+    statement_timeout: Number(process.env['PG_STATEMENT_TIMEOUT_MS'] ?? 10000),
+    idleTimeoutMillis: 30000,
+  });
   repository = new PostgresInvestigationRepository(pool);
   rateLimiter = new PostgresRateLimiter(pool);
   console.log(`Postgres repository configured (${new URL(databaseUrl).host}).`);

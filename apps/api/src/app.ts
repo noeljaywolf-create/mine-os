@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { actorCanAccessSite, authenticate, roleAtLeast, type Actor, type ApiKeyRecord } from './auth.js';
+import { MetricsRegistry } from './metrics.js';
 import { looksLikeJwt, OidcVerifier } from './oidc.js';
 import { InMemoryRateLimiter, type RateLimiter } from './ratelimit.js';
 import {
@@ -83,10 +84,13 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const oidc = opts.oidc ?? null;
   const temporal = opts.temporal ?? null;
 
+  const metrics = new MetricsRegistry();
   const app = Fastify({
     logger: opts.logger ?? false,
     genReqId: () => randomUUID(),
     bodyLimit: 262144,
+    requestTimeout: 30_000,
+    connectionTimeout: 10_000,
   });
   app.decorateRequest('actor', null);
 
@@ -105,10 +109,21 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     }
   };
 
+  app.addHook('onResponse', async (req, reply) => {
+    const route = req.routeOptions?.url ?? req.url;
+    metrics.record(req.method, route, reply.statusCode, reply.elapsedTime);
+  });
+
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-request-id', req.id);
     reply.header('x-content-type-options', 'nosniff');
     reply.header('cache-control', 'no-store');
+    // API-appropriate hardening headers (JSON API: nothing should render/embed).
+    reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+    reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
     const origin = req.headers.origin;
     if (origin && corsOrigins.includes(origin)) {
       reply.header('access-control-allow-origin', origin);
@@ -187,12 +202,14 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   app.get('/health', async () => ({ status: 'ok', service: 'mine-os-api' }));
 
   app.get('/ready', async (_req, reply) => {
+    const pingStarted = Date.now();
     const storeOk = await repo.ping();
     const body = {
       status: storeOk ? 'ready' : 'not_ready',
       checks: {
         store: repo.kind === 'postgres' ? 'postgres' : 'in-memory (non-durable, development)',
         storeReachable: storeOk,
+        storeLatencyMs: Date.now() - pingStarted,
         rateLimiter: rateLimiter.kind,
       },
       authConfigured: keys.length > 0 || oidc != null,
@@ -356,6 +373,11 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     const deleted = await repo.softDelete(id);
     await audit(req, 'investigation.delete', 'soft-deleted', siteId);
     return reply.code(200).send({ data: deleted, requestId: req.id });
+  });
+
+  app.get('/metrics', { preHandler: guard }, async (req, reply) => {
+    if (!requireRole(req, reply, 'admin')) return;
+    return reply.code(200).type('text/plain; version=0.0.4; charset=utf-8').send(metrics.renderPrometheus(process.uptime()));
   });
 
   app.get('/audit-log', { preHandler: guard }, async (req, reply) => {

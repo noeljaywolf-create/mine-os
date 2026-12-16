@@ -102,19 +102,19 @@ export class OidcVerifier {
     return Boolean(this.config.issuer && this.config.audience);
   }
 
-  private async loadJwks(): Promise<Jwk[]> {
+  private async loadJwks(forceReload = false): Promise<Jwk[]> {
     if (this.config.jwks) return (await this.config.jwks()).keys as Jwk[];
     const now = this.config.now ? this.config.now() : Date.now();
-    if (this.cachedJwks && now - this.cachedAtMs < 10 * 60 * 1000) return this.cachedJwks;
+    if (!forceReload && this.cachedJwks && now - this.cachedAtMs < 10 * 60 * 1000) return this.cachedJwks;
     let jwksUri = this.config.jwksUri;
     if (!jwksUri) {
-      const discovery = await fetch(`${this.config.issuer}/.well-known/openid-configuration`);
+      const discovery = await fetch(`${this.config.issuer}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(5000) });
       if (!discovery.ok) throw new Error(`OIDC discovery failed (${discovery.status})`);
       const doc = (await discovery.json()) as { jwks_uri?: unknown };
       if (typeof doc.jwks_uri !== 'string') throw new Error('OIDC discovery response has no jwks_uri');
       jwksUri = doc.jwks_uri;
     }
-    const res = await fetch(jwksUri);
+    const res = await fetch(jwksUri, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error(`JWKS fetch failed (${res.status})`);
     const doc = (await res.json()) as { keys?: unknown };
     if (!Array.isArray(doc.keys)) throw new Error('JWKS response has no keys array');
@@ -131,10 +131,14 @@ export class OidcVerifier {
       const [headerB64, payloadB64, signatureB64] = parts as [string, string, string];
       const header = JSON.parse(base64UrlDecode(headerB64).toString('utf8')) as { alg?: unknown; kid?: unknown };
       if (header.alg !== 'RS256') return null;
-      const keys = await this.loadJwks();
-      const key = typeof header.kid === 'string'
-        ? keys.find((k) => k.kid === header.kid)
-        : keys.find((k) => k.kty === 'RSA');
+      let keys = await this.loadJwks();
+      const kid = typeof header.kid === 'string' ? header.kid : undefined;
+      let key = kid ? keys.find((k) => k.kid === kid) : keys.find((k) => k.kty === 'RSA');
+      if (!key && kid && !this.config.jwks) {
+        // Possible key rotation ahead of cache expiry: one forced reload.
+        keys = await this.loadJwks(true);
+        key = keys.find((k) => k.kid === kid);
+      }
       if (!key) return null;
       const publicKey = createPublicKey({ key: key as unknown as JsonWebKey, format: 'jwk' });
       const signed = Buffer.from(`${headerB64}.${payloadB64}`, 'utf8');
