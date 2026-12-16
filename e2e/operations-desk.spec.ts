@@ -5,7 +5,7 @@ test('overview and controls are clearly separated', async ({ page }) => {
   const overview = page.getByRole('button', { name: 'Overview', exact: true });
   const controls = page.getByRole('button', { name: 'Pump & generator controls' });
   await expect(overview).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText('One clear view of the mine')).toBeVisible();
+  await expect(page.getByText('Pumps by status')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Simulated pump controls' })).toBeHidden();
   await controls.click();
   await expect(controls).toHaveAttribute('aria-pressed', 'true');
