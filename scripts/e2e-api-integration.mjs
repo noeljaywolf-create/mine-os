@@ -73,6 +73,12 @@ check('cross-site access denied (403 SITE_FORBIDDEN)', crossSite.status === 403 
 const audit = await call('GET', '/audit-log?limit=50', { key: ADMIN, site: null });
 check('admin audit log contains investigation.create', audit.status === 200 && (audit.json?.data ?? []).some((e) => e.action === 'investigation.create'));
 
+const sites = await call('GET', '/sites', { key: OP, site: null });
+check('GET /sites returns only the operator sites (site-a)', sites.status === 200 && JSON.stringify((sites.json?.data ?? []).map((s) => s.id)) === JSON.stringify(['site-a']));
+
+const sitesAdmin = await call('GET', '/sites', { key: ADMIN, site: null });
+check('GET /sites for all-sites admin includes site-a', sitesAdmin.status === 200 && (sitesAdmin.json?.data ?? []).some((s) => s.id === 'site-a'));
+
 const noAuth = await call('GET', '/investigations', {});
 check('unauthenticated request → 401', noAuth.status === 401);
 

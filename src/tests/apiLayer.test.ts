@@ -3,7 +3,7 @@ import { ApiClient } from '../api/client';
 import type { ApiConfig, OidcClientConfig } from '../api/config';
 import { ApiError, isApiError } from '../api/errors';
 import { InvestigationsService, newIdempotencyKey, type Investigation } from '../api/investigations';
-import { beginOidcLogin, codeChallengeS256, completeOidcLogin } from '../api/oidc';
+import { beginOidcLogin, codeChallengeS256, completeOidcLogin, logoutOidcRemote } from '../api/oidc';
 import {
   createSessionTokenStore,
   isJwtExpired,
@@ -241,5 +241,25 @@ describe('OIDC PKCE flow', () => {
     const done = await completeOidcLogin(oidcConfig, 'http://localhost:5173/app/investigations?code=c&state=s', storage, tokens, { fetchFn: tokenFetch('expected-nonce') as never });
     expect(done?.refreshToken).toBe('r-9');
     expect(done?.idToken).toBeTruthy();
+  });
+
+  it('remote logout clears local credentials before redirecting to end-session', async () => {
+    const storage = fakeStorage();
+    const tokens = createSessionTokenStore(storage);
+    tokens.save({ accessToken: 'a-1', refreshToken: 'r-1', idToken: 'id-hint-1' });
+    let assignedUrl = '';
+    let clearedAtAssign = false;
+    const fetchFn = async () => jsonResponse({ end_session_endpoint: 'https://idp.test/logout' });
+    const redirected = await logoutOidcRemote(oidcConfig, tokens, storage, {
+      fetchFn: fetchFn as never,
+      assign: (url) => { assignedUrl = url; clearedAtAssign = tokens.load() === null; },
+    });
+    expect(redirected).toBe(true);
+    expect(clearedAtAssign).toBe(true);
+    const url = new URL(assignedUrl);
+    expect(url.origin + url.pathname).toBe('https://idp.test/logout');
+    expect(url.searchParams.get('id_token_hint')).toBe('id-hint-1');
+    expect(url.searchParams.get('post_logout_redirect_uri')).toBe(oidcConfig.redirectUri);
+    expect(tokens.load()).toBeNull();
   });
 });
