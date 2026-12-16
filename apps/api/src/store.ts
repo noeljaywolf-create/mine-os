@@ -74,9 +74,22 @@ export type CreateWithIdempotencyResult =
   | { kind: 'replayed'; status: number; body: string }
   | { kind: 'conflict' };
 
+export interface SiteSummary {
+  id: string;
+  name: string;
+}
+
 export interface InvestigationRepository {
   readonly kind: 'memory' | 'postgres';
   ping(): Promise<boolean>;
+  /**
+   * Sites visible to a principal. `accessibleSiteIds === null` means the
+   * principal may access all sites; otherwise ONLY those ids are returned
+   * (never rows outside the allowlist — no cross-tenant leakage). Ids the
+   * principal may access but that have no investigations/sites row yet are
+   * included with name = id so selectors work before first provisioning.
+   */
+  listSites(accessibleSiteIds: string[] | null): Promise<SiteSummary[]>;
   create(input: CreateInvestigationInput): Promise<Investigation>;
   /**
    * Atomic create-or-replay keyed by (actorId, idempotencyKey).
@@ -112,6 +125,19 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
 
   async ping(): Promise<boolean> { return true; }
   async close(): Promise<void> { /* nothing to release */ }
+
+  async listSites(accessibleSiteIds: string[] | null): Promise<SiteSummary[]> {
+    const known = new Map<string, SiteSummary>();
+    for (const record of this.investigations.values()) {
+      if (!known.has(record.siteId)) known.set(record.siteId, { id: record.siteId, name: record.siteId });
+    }
+    if (accessibleSiteIds === null) {
+      return [...known.values()].sort((a, b) => a.id.localeCompare(b.id));
+    }
+    return accessibleSiteIds
+      .map((id) => known.get(id) ?? { id, name: id })
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
 
   async create(input: CreateInvestigationInput): Promise<Investigation> {
     const now = Date.now();

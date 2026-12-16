@@ -9,9 +9,10 @@ import { ROLE_RANK } from './auth.js';
  * OIDC_ROLES_CLAIM (default "roles", dot-paths supported e.g.
  * "realm_access.roles"), OIDC_SITES_CLAIM (default "sites").
  *
- * Role mapping: claim values are matched case-insensitively by substring in
- * rank order (admin > engineer > operator > viewer), so values like
- * "mineos-operator" or "ROLE_ADMIN" map correctly. A token with no
+ * Role mapping: claim values are split into alphanumeric tokens and matched
+ * whole-token, case-insensitively, in rank order (admin > engineer >
+ * operator > viewer), so "mineos-operator" and "ROLE_ADMIN" map correctly
+ * while "non-admins"/"administrator" do not escalate. A token with no
  * recognisable role is denied. Site access: the sites claim array scopes
  * the actor; admin tokens get all-sites; a token without a sites claim gets
  * NO sites unless allowAllSitesWhenClaimAbsent is set (default false).
@@ -59,12 +60,21 @@ function toStringArray(value: unknown): string[] | null {
 }
 
 function mapRole(values: string[]): ApiRole | null {
-  const lowered = values.map((v) => v.toLowerCase());
-  const has = (needle: string) => lowered.some((v) => v.includes(needle));
-  if (has('admin')) return 'admin';
-  if (has('engineer')) return 'engineer';
-  if (has('operator')) return 'operator';
-  if (has('viewer')) return 'viewer';
+  // Token-exact matching on word boundaries: split each claim value on
+  // non-alphanumerics and match whole tokens only. Substring matching was
+  // a privilege-escalation hazard ("non-admins" contains "admin";
+  // "administrator" would too). "mineos-operator" → [mineos, operator],
+  // "ROLE_ADMIN" → [role, admin] — both still map correctly.
+  const tokens = new Set<string>();
+  for (const value of values) {
+    for (const part of value.toLowerCase().split(/[^a-z0-9]+/)) {
+      if (part) tokens.add(part);
+    }
+  }
+  if (tokens.has('admin')) return 'admin';
+  if (tokens.has('engineer')) return 'engineer';
+  if (tokens.has('operator')) return 'operator';
+  if (tokens.has('viewer')) return 'viewer';
   return null;
 }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { buildApp } from './app.js';
 import { hashApiKey } from './auth.js';
@@ -154,4 +155,83 @@ test('temporal: create starts workflow best-effort; approval endpoint signals; u
   assert.equal(res.statusCode, 409);
   assert.equal(res.json().error.code, 'TEMPORAL_NOT_CONFIGURED');
   await unconfigured.close();
+});
+
+test('sites discovery: returns only sites the principal may access (allowlist, all-sites, none)', async () => {
+  const keys = [
+    { id: 'op-1', keyHash: hashApiKey('operator-secret'), role: 'operator' as const, sites: ['site-a'] },
+    { id: 'admin-1', keyHash: hashApiKey('admin-secret'), role: 'admin' as const, sites: [] as string[] },
+  ];
+  const app = buildApp({ apiKeys: keys, production: true });
+  const as = (secret: string) => ({ authorization: `Bearer ${secret}` });
+
+  // Seed both sites via the all-sites admin.
+  for (const site of ['site-a', 'site-b']) {
+    const seed = await app.inject({
+      method: 'POST', url: '/investigations',
+      headers: { ...as('admin-secret'), 'x-site-id': site },
+      payload: validBody,
+    });
+    assert.equal(seed.statusCode, 201, seed.body);
+  }
+
+  const operatorSites = await app.inject({ method: 'GET', url: '/sites', headers: as('operator-secret') });
+  assert.equal(operatorSites.statusCode, 200);
+  assert.deepEqual(operatorSites.json().data.map((s: { id: string }) => s.id), ['site-a']);
+
+  const adminSites = await app.inject({ method: 'GET', url: '/sites', headers: as('admin-secret') });
+  assert.deepEqual(adminSites.json().data.map((s: { id: string }) => s.id), ['site-a', 'site-b']);
+
+  const unauthenticated = await app.inject({ method: 'GET', url: '/sites', headers: {} });
+  assert.equal(unauthenticated.statusCode, 401);
+  await app.close();
+
+  // OIDC principal with no sites claim: discovery returns an empty list, never others' sites.
+  const oidcAppInstance = oidcApp();
+  const noSites = signToken(baseClaims({ sub: 'viewer-9', roles: ['viewer'], sites: undefined }));
+  const none = await oidcAppInstance.inject({ method: 'GET', url: '/sites', headers: bearer(noSites) });
+  assert.equal(none.statusCode, 200);
+  assert.deepEqual(none.json().data, []);
+  await oidcAppInstance.close();
+});
+
+test('OIDC role mapping is token-exact: "non-admins" cannot escalate, "ROLE_ENGINEER" maps', async () => {
+  const app = oidcApp();
+  const sneaky = signToken(baseClaims({ sub: 'sneaky', roles: ['non-admins'] }));
+  assert.equal((await app.inject({ method: 'GET', url: '/investigations', headers: bearer(sneaky) })).statusCode, 401);
+  const administrator = signToken(baseClaims({ sub: 'sneaky-2', roles: ['administrator'] }));
+  assert.equal((await app.inject({ method: 'GET', url: '/investigations', headers: bearer(administrator) })).statusCode, 401);
+  const engineer = signToken(baseClaims({ sub: 'eng-1', roles: ['ROLE_ENGINEER'] }));
+  const created = await app.inject({ method: 'POST', url: '/investigations', headers: bearer(engineer), payload: validBody });
+  assert.equal(created.statusCode, 201, created.body);
+  await app.close();
+});
+
+test('OIDC verifier fetches discovery + JWKS over HTTP from a local IdP stand-in', async () => {
+  const server = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url?.startsWith('/.well-known/openid-configuration')) {
+      const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      res.end(JSON.stringify({ issuer: origin, jwks_uri: `${origin}/jwks` }));
+    } else if (req.url === '/jwks') {
+      res.end(JSON.stringify({ keys: [jwk] }));
+    } else {
+      res.statusCode = 404;
+      res.end('{}');
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = (server.address() as { port: number }).port;
+    const issuer = `http://127.0.0.1:${port}`;
+    const verifier = new OidcVerifier({ issuer, audience: AUDIENCE });
+    const token = signToken(baseClaims({ iss: issuer, sub: 'http-user' }));
+    const actor = await verifier.verify(token);
+    assert.equal(actor?.id, 'http-user');
+    assert.equal(actor?.via, 'oidc');
+    const wrongIssuer = signToken(baseClaims({ sub: 'http-user' }));
+    assert.equal(await verifier.verify(wrongIssuer), null);
+  } finally {
+    server.close();
+  }
 });

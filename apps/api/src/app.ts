@@ -205,6 +205,14 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   const guard = async (req: FastifyRequest, reply: FastifyReply) => { await requireAuth(req, reply); };
 
+  app.get('/sites', { preHandler: guard }, async (req, reply) => {
+    if (!requireRole(req, reply, 'viewer')) return;
+    // Site discovery is scoped server-side to the authenticated principal:
+    // actor.sites === null → all sites; otherwise only the allowlisted ids.
+    const sites = await repo.listSites(req.actor!.sites);
+    return reply.code(200).send({ data: sites, total: sites.length, requestId: req.id });
+  });
+
   app.get('/investigations', { preHandler: guard }, async (req, reply) => {
     if (!requireRole(req, reply, 'viewer')) return;
     const siteId = siteScope(req, reply);

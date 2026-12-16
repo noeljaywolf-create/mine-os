@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import {
   STATUS_TRANSITIONS,
   type AuditEntry,
+  type SiteSummary,
   type CreateInvestigationInput,
   type CreateWithIdempotencyResult,
   type IdempotencyRecord,
@@ -75,6 +76,19 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
 
   async close(): Promise<void> {
     await this.pool.end();
+  }
+
+  async listSites(accessibleSiteIds: string[] | null): Promise<SiteSummary[]> {
+    if (accessibleSiteIds !== null && accessibleSiteIds.length === 0) return [];
+    const res = accessibleSiteIds === null
+      ? await this.pool.query<{ id: string; name: string }>('SELECT id, name FROM sites ORDER BY id')
+      : await this.pool.query<{ id: string; name: string }>('SELECT id, name FROM sites WHERE id = ANY($1) ORDER BY id', [accessibleSiteIds]);
+    const byId = new Map(res.rows.map((r) => [r.id, { id: r.id, name: r.name }]));
+    // Allowed-but-unprovisioned sites still surface (name = id).
+    for (const id of accessibleSiteIds ?? []) {
+      if (!byId.has(id)) byId.set(id, { id, name: id });
+    }
+    return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
   }
 
   async create(input: CreateInvestigationInput): Promise<Investigation> {
