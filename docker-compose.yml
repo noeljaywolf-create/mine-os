@@ -1,0 +1,47 @@
+# MINE OS API + Postgres (single-host enterprise starter topology).
+# Usage:
+#   cp apps/api/.env.example .env   (adjust secrets)
+#   docker compose up --build
+# Production notes: put TLS in front (reverse proxy / ingress), inject
+# secrets from a secrets manager — never commit real .env values — and run
+# backups of the pgdata volume per your retention policy.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mineos
+      POSTGRES_USER: mineos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mineos -d mineos"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8787
+      DATABASE_URL: postgres://mineos:${POSTGRES_PASSWORD}@db:5432/mineos
+      # Identity: configure OIDC (preferred) and/or machine API keys.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      MINEOS_API_KEYS_JSON: ${MINEOS_API_KEYS_JSON:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-120}
+      # Optional Temporal: TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "8787:8787"
+    # Apply the schema idempotently, then start the API.
+    command: sh -c "node dist/migrate.js && node --enable-source-maps dist/index.js"
+
+volumes:
+  pgdata:

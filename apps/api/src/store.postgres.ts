@@ -1,0 +1,249 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import {
+  STATUS_TRANSITIONS,
+  type AuditEntry,
+  type CreateInvestigationInput,
+  type CreateWithIdempotencyResult,
+  type IdempotencyRecord,
+  type Investigation,
+  type InvestigationRepository,
+  type InvestigationStatus,
+} from './store.js';
+
+/**
+ * Production Postgres implementation of InvestigationRepository.
+ * Transaction boundaries:
+ * - createWithIdempotency: one transaction, advisory-xact-locked on
+ *   (actorId, idempotencyKey); investigation + idempotency row commit together.
+ * - transition/softDelete: guarded UPDATEs (version / deleted_at predicates)
+ *   so concurrent writers cannot clobber each other (optimistic locking).
+ * Apply db/schema.sql first (npm run db:migrate). Sites are auto-provisioned
+ * on first use (INSERT ... ON CONFLICT DO NOTHING) to satisfy the FK.
+ */
+
+interface InvestigationRow {
+  id: string;
+  site_id: string;
+  title: string;
+  status: InvestigationStatus;
+  trigger: Record<string, unknown>;
+  snapshot_id: string | null;
+  agent_ids: string[] | null;
+  created_by: string;
+  version: number;
+  created_at: Date | string;
+  updated_at: Date | string;
+  deleted_at: Date | string | null;
+}
+
+const COLUMNS = 'id, site_id, title, status, trigger, snapshot_id, agent_ids, created_by, version, created_at, updated_at, deleted_at';
+
+function toInvestigation(row: InvestigationRow): Investigation {
+  return {
+    id: row.id,
+    siteId: row.site_id,
+    title: row.title,
+    status: row.status,
+    trigger: (row.trigger ?? {}) as Record<string, unknown>,
+    snapshotId: row.snapshot_id,
+    agentIds: row.agent_ids ? [...row.agent_ids] : [],
+    createdBy: row.created_by,
+    version: Number(row.version),
+    createdAtMs: new Date(row.created_at).getTime(),
+    updatedAtMs: new Date(row.updated_at).getTime(),
+    deletedAtMs: row.deleted_at == null ? null : new Date(row.deleted_at).getTime(),
+  };
+}
+
+async function ensureSite(client: PoolClient, siteId: string): Promise<void> {
+  await client.query('INSERT INTO sites (id, name) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING', [siteId]);
+}
+
+export class PostgresInvestigationRepository implements InvestigationRepository {
+  readonly kind = 'postgres' as const;
+  constructor(private readonly pool: Pool) {}
+
+  async ping(): Promise<boolean> {
+    try {
+      await this.pool.query('SELECT 1');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
+
+  async create(input: CreateInvestigationInput): Promise<Investigation> {
+    const client = await this.pool.connect();
+    try {
+      await ensureSite(client, input.siteId);
+      const res = await client.query<InvestigationRow>(
+        `INSERT INTO investigations (id, site_id, title, status, trigger, snapshot_id, agent_ids, created_by)
+         VALUES ($1, $2, $3, 'created', $4::jsonb, $5, $6, $7) RETURNING ${COLUMNS}`,
+        [randomUUID(), input.siteId, input.title, JSON.stringify(input.trigger), input.snapshotId, input.agentIds, input.createdBy],
+      );
+      return toInvestigation(res.rows[0]!);
+    } finally {
+      client.release();
+    }
+  }
+
+  async createWithIdempotency(input: CreateInvestigationInput & {
+    actorId: string; idempotencyKey: string; requestHash: string; expiresAtMs: number;
+    responseBodyFor: (record: Investigation) => string;
+  }): Promise<CreateWithIdempotencyResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${input.actorId}:${input.idempotencyKey}`]);
+      const existing = await client.query<{ request_hash: string; status: number; response_body: string; expires_at: Date | string }>(
+        'SELECT request_hash, status, response_body, expires_at FROM idempotency_keys WHERE actor_id = $1 AND idem_key = $2 FOR UPDATE',
+        [input.actorId, input.idempotencyKey],
+      );
+      const row = existing.rows[0];
+      if (row && new Date(row.expires_at).getTime() > Date.now()) {
+        await client.query('COMMIT');
+        if (row.request_hash !== input.requestHash) return { kind: 'conflict' };
+        return { kind: 'replayed', status: Number(row.status), body: row.response_body };
+      }
+      if (row) {
+        await client.query('DELETE FROM idempotency_keys WHERE actor_id = $1 AND idem_key = $2', [input.actorId, input.idempotencyKey]);
+      }
+      await ensureSite(client, input.siteId);
+      const inserted = await client.query<InvestigationRow>(
+        `INSERT INTO investigations (id, site_id, title, status, trigger, snapshot_id, agent_ids, created_by)
+         VALUES ($1, $2, $3, 'created', $4::jsonb, $5, $6, $7) RETURNING ${COLUMNS}`,
+        [randomUUID(), input.siteId, input.title, JSON.stringify(input.trigger), input.snapshotId, input.agentIds, input.createdBy],
+      );
+      const record = toInvestigation(inserted.rows[0]!);
+      const body = input.responseBodyFor(record);
+      await client.query(
+        'INSERT INTO idempotency_keys (actor_id, idem_key, request_hash, status, response_body, expires_at) VALUES ($1, $2, $3, 201, $4, $5)',
+        [input.actorId, input.idempotencyKey, input.requestHash, body, new Date(input.expiresAtMs)],
+      );
+      await client.query('COMMIT');
+      return { kind: 'created', record, body };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async get(id: string): Promise<Investigation | null> {
+    const res = await this.pool.query<InvestigationRow>(
+      `SELECT ${COLUMNS} FROM investigations WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    const row = res.rows[0];
+    return row ? toInvestigation(row) : null;
+  }
+
+  async list(siteId: string, status: InvestigationStatus | undefined, limit: number, offset: number): Promise<{ items: Investigation[]; total: number }> {
+    const params: unknown[] = [siteId];
+    let statusClause = '';
+    if (status) {
+      params.push(status);
+      statusClause = ` AND status = $${params.length}`;
+    }
+    const countRes = await this.pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM investigations WHERE site_id = $1 AND deleted_at IS NULL${statusClause}`,
+      params,
+    );
+    const limitParam = params.length + 1;
+    const offsetParam = params.length + 2;
+    params.push(limit, offset);
+    const res = await this.pool.query<InvestigationRow>(
+      `SELECT ${COLUMNS} FROM investigations WHERE site_id = $1 AND deleted_at IS NULL${statusClause}
+       ORDER BY created_at DESC, id DESC LIMIT $${limitParam} OFFSET $${offsetParam}`,
+      params,
+    );
+    return { items: res.rows.map(toInvestigation), total: Number(countRes.rows[0]!.count) };
+  }
+
+  async transition(id: string, to: InvestigationStatus, expectedVersion: number | undefined): Promise<Investigation | 'conflict' | 'invalid' | null> {
+    const current = await this.pool.query<InvestigationRow>(
+      `SELECT ${COLUMNS} FROM investigations WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+    const row = current.rows[0];
+    if (!row) return null;
+    if (expectedVersion != null && expectedVersion !== Number(row.version)) return 'conflict';
+    if (!STATUS_TRANSITIONS[row.status].includes(to)) return 'invalid';
+    const updated = await this.pool.query<InvestigationRow>(
+      `UPDATE investigations SET status = $2, version = version + 1, updated_at = now()
+       WHERE id = $1 AND version = $3 AND deleted_at IS NULL RETURNING ${COLUMNS}`,
+      [id, to, Number(row.version)],
+    );
+    // Zero rows updated means a concurrent writer won the race.
+    return updated.rows[0] ? toInvestigation(updated.rows[0]) : 'conflict';
+  }
+
+  async softDelete(id: string): Promise<Investigation | null> {
+    const res = await this.pool.query<InvestigationRow>(
+      `UPDATE investigations SET deleted_at = now(), version = version + 1, updated_at = now()
+       WHERE id = $1 AND deleted_at IS NULL RETURNING ${COLUMNS}`,
+      [id],
+    );
+    const row = res.rows[0];
+    return row ? toInvestigation(row) : null;
+  }
+
+  async audit(entry: Omit<AuditEntry, 'id' | 'atMs'> & { atMs?: number }): Promise<void> {
+    await this.pool.query(
+      'INSERT INTO audit_log (id, at, actor_id, role, site_id, action, outcome, request_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [randomUUID(), entry.atMs != null ? new Date(entry.atMs) : new Date(), entry.actorId, entry.role, entry.siteId, entry.action, entry.outcome, entry.requestId],
+    );
+  }
+
+  async auditLog(limit: number, offset: number): Promise<{ items: AuditEntry[]; total: number }> {
+    const countRes = await this.pool.query<{ count: string }>('SELECT count(*)::text AS count FROM audit_log');
+    const res = await this.pool.query<{ id: string; at: Date | string; actor_id: string; role: string; site_id: string | null; action: string; outcome: string; request_id: string }>(
+      'SELECT id, at, actor_id, role, site_id, action, outcome, request_id FROM audit_log ORDER BY seq DESC LIMIT $1 OFFSET $2',
+      [limit, offset],
+    );
+    return {
+      items: res.rows.map((r) => ({
+        id: r.id,
+        atMs: new Date(r.at).getTime(),
+        actorId: r.actor_id,
+        role: r.role,
+        siteId: r.site_id,
+        action: r.action,
+        outcome: r.outcome,
+        requestId: r.request_id,
+      })),
+      total: Number(countRes.rows[0]!.count),
+    };
+  }
+
+  async getIdempotency(actorId: string, key: string): Promise<IdempotencyRecord | null> {
+    const res = await this.pool.query<{ request_hash: string; status: number; response_body: string; expires_at: Date | string }>(
+      'SELECT request_hash, status, response_body, expires_at FROM idempotency_keys WHERE actor_id = $1 AND idem_key = $2',
+      [actorId, key],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await this.pool.query('DELETE FROM idempotency_keys WHERE actor_id = $1 AND idem_key = $2', [actorId, key]);
+      return null;
+    }
+    return { key: `${actorId}:${key}`, actorId, requestHash: row.request_hash, status: Number(row.status), body: row.response_body, expiresAtMs: new Date(row.expires_at).getTime() };
+  }
+
+  async putIdempotency(record: IdempotencyRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO idempotency_keys (actor_id, idem_key, request_hash, status, response_body, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (actor_id, idem_key) DO UPDATE SET
+         request_hash = EXCLUDED.request_hash, status = EXCLUDED.status,
+         response_body = EXCLUDED.response_body, expires_at = EXCLUDED.expires_at`,
+      [record.actorId, record.key, record.requestHash, record.status, record.body, new Date(record.expiresAtMs)],
+    );
+  }
+}

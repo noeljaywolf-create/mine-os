@@ -43,7 +43,10 @@ CREATE INDEX IF NOT EXISTS investigations_site_status_idx
   ON investigations (site_id, status) WHERE deleted_at IS NULL;
 
 -- Append-only audit trail. Application role must have no UPDATE/DELETE here.
+-- `seq` is a monotonically increasing identity used for stable newest-first
+-- ordering even when several entries share a millisecond timestamp.
 CREATE TABLE IF NOT EXISTS audit_log (
+  seq         BIGINT GENERATED ALWAYS AS IDENTITY,
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   actor_id    TEXT NOT NULL,
@@ -68,5 +71,14 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
 );
 CREATE INDEX IF NOT EXISTS idempotency_expires_idx ON idempotency_keys (expires_at);
 
--- Retention: delete expired idempotency keys periodically; audit_log and
--- investigations are retained per site records-retention policy (soft delete only).
+-- Shared fixed-window rate-limit counters (multi-instance safe; see
+-- PostgresRateLimiter). One row per actor key, reset in place per window.
+CREATE TABLE IF NOT EXISTS rate_windows (
+  key          TEXT PRIMARY KEY,
+  window_start TIMESTAMPTZ NOT NULL,
+  count        INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0)
+);
+
+-- Retention: delete expired idempotency keys and stale rate_windows rows
+-- periodically; audit_log and investigations are retained per site
+-- records-retention policy (soft delete only).

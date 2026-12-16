@@ -2,12 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { actorCanAccessSite, authenticate, roleAtLeast, type Actor, type ApiKeyRecord } from './auth.js';
+import { looksLikeJwt, OidcVerifier } from './oidc.js';
+import { InMemoryRateLimiter, type RateLimiter } from './ratelimit.js';
 import {
   InMemoryInvestigationRepository,
   STATUS_TRANSITIONS,
   type InvestigationRepository,
   type InvestigationStatus,
 } from './store.js';
+import type { InvestigationWorkflowStarter } from './temporal.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -22,6 +25,12 @@ export interface BuildAppOptions {
   rateLimitPerMin?: number;
   corsOrigins?: string[];
   repository?: InvestigationRepository;
+  /** DB-backed limiter for multi-instance deployments; defaults to in-memory. */
+  rateLimiter?: RateLimiter;
+  /** OIDC verifier (env OIDC_ISSUER/OIDC_AUDIENCE in index.ts). API keys remain accepted as machine credentials when also configured. */
+  oidc?: OidcVerifier;
+  /** Optional Temporal starter; when absent investigations stay 'created'. */
+  temporal?: InvestigationWorkflowStarter | null;
   logger?: boolean;
 }
 
@@ -39,6 +48,12 @@ const createSchema = z.object({
 const transitionSchema = z.object({
   status: z.enum(STATUSES),
   expectedVersion: z.number().int().positive().optional(),
+}).strict();
+
+const approvalSchema = z.object({
+  approved: z.boolean(),
+  by: z.string().min(1).max(200).optional(),
+  reason: z.string().max(500).optional(),
 }).strict();
 
 function fail(reply: FastifyReply, status: number, code: string, message: string, details?: unknown) {
@@ -64,6 +79,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   const rateLimitPerMin = opts.rateLimitPerMin ?? 120;
   const corsOrigins = opts.corsOrigins ?? [];
   const repo: InvestigationRepository = opts.repository ?? new InMemoryInvestigationRepository();
+  const rateLimiter: RateLimiter = opts.rateLimiter ?? new InMemoryRateLimiter();
+  const oidc = opts.oidc ?? null;
+  const temporal = opts.temporal ?? null;
 
   const app = Fastify({
     logger: opts.logger ?? false,
@@ -72,18 +90,19 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   });
   app.decorateRequest('actor', null);
 
-  const rateBuckets = new Map<string, { windowStartMs: number; count: number }>();
-  const idempotencyInFlight = new Map<string, Promise<void>>();
-
-  const audit = (req: FastifyRequest, action: string, outcome: string, siteId: string | null) => {
-    repo.audit({
-      actorId: req.actor?.id ?? 'anonymous',
-      role: req.actor?.role ?? 'none',
-      siteId,
-      action,
-      outcome,
-      requestId: req.id,
-    });
+  const audit = async (req: FastifyRequest, action: string, outcome: string, siteId: string | null) => {
+    try {
+      await repo.audit({
+        actorId: req.actor?.id ?? 'anonymous',
+        role: req.actor?.role ?? 'none',
+        siteId,
+        action,
+        outcome,
+        requestId: req.id,
+      });
+    } catch (err) {
+      req.log.error(err);
+    }
   };
 
   app.addHook('onRequest', async (req, reply) => {
@@ -114,26 +133,33 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     if (req.url === '/health' || req.url === '/ready') return true;
     const header = req.headers.authorization;
     const secret = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : undefined;
-    const actor = authenticate(secret, keys, production);
+    let actor: Actor | null = null;
+    if (oidc && looksLikeJwt(secret)) {
+      actor = await oidc.verify(secret!);
+      if (!actor) {
+        await audit(req, 'auth', 'denied-oidc', null);
+        fail(reply, 401, 'UNAUTHORIZED', 'Invalid or expired access token');
+        return false;
+      }
+    } else if (oidc) {
+      // OIDC configured: API keys still work as machine credentials, but the
+      // development fallback never applies.
+      actor = authenticate(secret, keys, true);
+    } else {
+      actor = authenticate(secret, keys, production);
+    }
     if (!actor) {
-      audit(req, 'auth', 'denied', null);
-      fail(reply, 401, 'UNAUTHORIZED', 'Missing or invalid API key');
+      await audit(req, 'auth', 'denied', null);
+      fail(reply, 401, 'UNAUTHORIZED', 'Missing or invalid credentials');
       return false;
     }
     req.actor = actor;
-    const bucketKey = actor.id;
-    const now = Date.now();
-    const bucket = rateBuckets.get(bucketKey);
-    if (!bucket || now - bucket.windowStartMs >= 60000) {
-      rateBuckets.set(bucketKey, { windowStartMs: now, count: 1 });
-    } else {
-      bucket.count += 1;
-      if (bucket.count > rateLimitPerMin) {
-        audit(req, 'rate_limit', 'limited', null);
-        reply.header('retry-after', String(Math.ceil((bucket.windowStartMs + 60000 - now) / 1000)));
-        fail(reply, 429, 'RATE_LIMITED', 'Rate limit exceeded');
-        return false;
-      }
+    const rl = await rateLimiter.consume(actor.id, rateLimitPerMin, 60000);
+    if (!rl.allowed) {
+      await audit(req, 'rate_limit', 'limited', null);
+      reply.header('retry-after', String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))));
+      fail(reply, 429, 'RATE_LIMITED', 'Rate limit exceeded');
+      return false;
     }
     return true;
   }
@@ -143,7 +169,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     const siteId = (Array.isArray(headerSite) ? headerSite[0] : headerSite) ?? 'dev-site';
     if (!req.actor) return 'dev-site';
     if (!actorCanAccessSite(req.actor, siteId)) {
-      audit(req, 'site_access', 'denied', siteId);
+      void audit(req, 'site_access', 'denied', siteId);
       fail(reply, 403, 'SITE_FORBIDDEN', `Actor ${req.actor.id} has no access to site ${siteId}`);
       return null;
     }
@@ -160,12 +186,22 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   app.get('/health', async () => ({ status: 'ok', service: 'mine-os-api' }));
 
-  app.get('/ready', async () => ({
-    status: 'ready',
-    checks: { store: repo instanceof InMemoryInvestigationRepository ? 'in-memory (non-durable, development)' : 'repository' },
-    authConfigured: keys.length > 0,
-    devFallback: keys.length === 0 && !production,
-  }));
+  app.get('/ready', async (_req, reply) => {
+    const storeOk = await repo.ping();
+    const body = {
+      status: storeOk ? 'ready' : 'not_ready',
+      checks: {
+        store: repo.kind === 'postgres' ? 'postgres' : 'in-memory (non-durable, development)',
+        storeReachable: storeOk,
+        rateLimiter: rateLimiter.kind,
+      },
+      authConfigured: keys.length > 0 || oidc != null,
+      authMethods: [...(oidc ? ['oidc'] : []), ...(keys.length > 0 ? ['api-key'] : [])],
+      devFallback: keys.length === 0 && oidc == null && !production,
+      temporalConfigured: temporal != null,
+    };
+    return reply.code(storeOk ? 200 : 503).send(body);
+  });
 
   const guard = async (req: FastifyRequest, reply: FastifyReply) => { await requireAuth(req, reply); };
 
@@ -180,7 +216,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     if (statusRaw !== undefined && !(STATUSES as readonly string[]).includes(statusRaw)) {
       return fail(reply, 400, 'VALIDATION_FAILED', `Unknown status filter: ${statusRaw}`);
     }
-    const { items, total } = repo.list(siteId, statusRaw as InvestigationStatus | undefined, pagination.limit, pagination.offset);
+    const { items, total } = await repo.list(siteId, statusRaw as InvestigationStatus | undefined, pagination.limit, pagination.offset);
     return reply.code(200).send({ data: items, total, limit: pagination.limit, offset: pagination.offset, requestId: req.id });
   });
   app.get('/investigations/:id', { preHandler: guard }, async (req, reply) => {
@@ -188,10 +224,25 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     const siteId = siteScope(req, reply);
     if (!siteId) return;
     const { id } = req.params as { id: string };
-    const found = repo.get(id);
+    const found = await repo.get(id);
     if (!found || found.siteId !== siteId) return fail(reply, 404, 'NOT_FOUND', `Investigation ${id} not found`);
     return reply.code(200).send({ data: found, requestId: req.id });
   });
+
+  const maybeStartWorkflow = async (req: FastifyRequest, created: { id: string; siteId: string; title: string; trigger: Record<string, unknown>; snapshotId: string | null; agentIds: string[] }) => {
+    if (!temporal) return;
+    try {
+      const started = await temporal.startInvestigation({
+        investigationId: created.id, siteId: created.siteId, title: created.title,
+        trigger: created.trigger, snapshotId: created.snapshotId, agentIds: created.agentIds,
+        actor: req.actor?.id ?? 'anonymous',
+      });
+      await audit(req, 'investigation.workflow_started', started.workflowId, created.siteId);
+    } catch (err) {
+      req.log.error(err);
+      await audit(req, 'investigation.workflow_start_failed', 'temporal-unavailable', created.siteId);
+    }
+  };
 
   app.post('/investigations', { preHandler: guard }, async (req, reply) => {
     if (!requireRole(req, reply, 'operator')) return;
@@ -206,48 +257,66 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     }
     const idemKey = req.headers['idempotency-key'];
     const actorId = req.actor!.id;
-    const createOne = () => repo.create({
+    const input = {
       siteId,
       title: parsed.data.title,
       trigger: parsed.data.trigger,
       snapshotId: parsed.data.snapshotId ?? null,
       agentIds: parsed.data.agentIds ? [...parsed.data.agentIds] : [...AGENT_IDS],
       createdBy: actorId,
-    });
+    };
 
     if (typeof idemKey === 'string' && idemKey.length > 0) {
       const requestHash = createHash('sha256').update(JSON.stringify(parsed.data) + siteId).digest('hex');
-      const existing = repo.getIdempotency(actorId, idemKey);
-      if (existing) {
-        if (existing.requestHash !== requestHash) {
-          return fail(reply, 409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key was already used with a different request body');
-        }
-        return reply.code(existing.status).header('idempotency-replayed', 'true').type('application/json').send(existing.body);
+      const requestId = req.id;
+      const result = await repo.createWithIdempotency({
+        ...input,
+        actorId,
+        idempotencyKey: idemKey,
+        requestHash,
+        expiresAtMs: Date.now() + 24 * 3600 * 1000,
+        responseBodyFor: (record) => JSON.stringify({ data: record, requestId }),
+      });
+      if (result.kind === 'conflict') {
+        return fail(reply, 409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key was already used with a different request body');
       }
-      const inFlightKey = `${actorId}:${idemKey}`;
-      const pending = idempotencyInFlight.get(inFlightKey);
-      if (pending) {
-        await pending;
-        const replayed = repo.getIdempotency(actorId, idemKey);
-        if (replayed) return reply.code(replayed.status).header('idempotency-replayed', 'true').type('application/json').send(replayed.body);
+      if (result.kind === 'replayed') {
+        return reply.code(result.status).header('idempotency-replayed', 'true').type('application/json').send(result.body);
       }
-      let release!: () => void;
-      idempotencyInFlight.set(inFlightKey, new Promise<void>((resolve) => { release = resolve; }));
-      try {
-        const created = createOne();
-        audit(req, 'investigation.create', 'created', siteId);
-        const body = JSON.stringify({ data: created, requestId: req.id });
-        repo.putIdempotency({ key: inFlightKey, actorId, requestHash, status: 201, body, expiresAtMs: Date.now() + 24 * 3600 * 1000 });
-        return reply.code(201).type('application/json').send(body);
-      } finally {
-        idempotencyInFlight.delete(inFlightKey);
-        release();
-      }
+      await audit(req, 'investigation.create', 'created', siteId);
+      await maybeStartWorkflow(req, result.record);
+      return reply.code(201).type('application/json').send(result.body);
     }
 
-    const created = createOne();
-    audit(req, 'investigation.create', 'created', siteId);
+    const created = await repo.create(input);
+    await audit(req, 'investigation.create', 'created', siteId);
+    await maybeStartWorkflow(req, created);
     return reply.code(201).send({ data: created, requestId: req.id });
+  });
+
+  app.post('/investigations/:id/approval', { preHandler: guard }, async (req, reply) => {
+    if (!requireRole(req, reply, 'operator')) return;
+    const siteId = siteScope(req, reply);
+    if (!siteId) return;
+    const { id } = req.params as { id: string };
+    const parsed = approvalSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return fail(reply, 400, 'VALIDATION_FAILED', 'Request body failed validation', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+    }
+    const existing = await repo.get(id);
+    if (!existing || existing.siteId !== siteId) return fail(reply, 404, 'NOT_FOUND', `Investigation ${id} not found`);
+    if (!temporal) {
+      return fail(reply, 409, 'TEMPORAL_NOT_CONFIGURED', 'No Temporal client is configured on this API (TEMPORAL_ADDRESS unset)');
+    }
+    try {
+      await temporal.signalApproval(id, { approved: parsed.data.approved, by: parsed.data.by ?? req.actor!.id, reason: parsed.data.reason });
+    } catch (err) {
+      req.log.error(err);
+      await audit(req, 'investigation.approval_signal_failed', 'temporal-unavailable', siteId);
+      return fail(reply, 502, 'WORKFLOW_UNAVAILABLE', 'Could not signal the investigation workflow');
+    }
+    await audit(req, 'investigation.approval_signalled', parsed.data.approved ? 'approved' : 'rejected', siteId);
+    return reply.code(200).send({ data: { investigationId: id, signalled: true, approved: parsed.data.approved }, requestId: req.id });
   });
 
   app.patch('/investigations/:id/status', { preHandler: guard }, async (req, reply) => {
@@ -259,13 +328,13 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     if (!parsed.success) {
       return fail(reply, 400, 'VALIDATION_FAILED', 'Request body failed validation', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
     }
-    const existing = repo.get(id);
+    const existing = await repo.get(id);
     if (!existing || existing.siteId !== siteId) return fail(reply, 404, 'NOT_FOUND', `Investigation ${id} not found`);
-    const result = repo.transition(id, parsed.data.status, parsed.data.expectedVersion);
+    const result = await repo.transition(id, parsed.data.status, parsed.data.expectedVersion);
     if (result === null) return fail(reply, 404, 'NOT_FOUND', `Investigation ${id} not found`);
     if (result === 'conflict') return fail(reply, 409, 'VERSION_CONFLICT', `Expected version does not match current version ${existing.version}`);
     if (result === 'invalid') return fail(reply, 409, 'INVALID_TRANSITION', `Cannot transition from ${existing.status} to ${parsed.data.status}. Allowed: ${STATUS_TRANSITIONS[existing.status].join(', ') || 'none'}`);
-    audit(req, 'investigation.transition', `${existing.status}->${parsed.data.status}`, siteId);
+    await audit(req, 'investigation.transition', `${existing.status}->${parsed.data.status}`, siteId);
     return reply.code(200).send({ data: result, requestId: req.id });
   });
 
@@ -274,10 +343,10 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     const siteId = siteScope(req, reply);
     if (!siteId) return;
     const { id } = req.params as { id: string };
-    const existing = repo.get(id);
+    const existing = await repo.get(id);
     if (!existing || existing.siteId !== siteId) return fail(reply, 404, 'NOT_FOUND', `Investigation ${id} not found`);
-    const deleted = repo.softDelete(id);
-    audit(req, 'investigation.delete', 'soft-deleted', siteId);
+    const deleted = await repo.softDelete(id);
+    await audit(req, 'investigation.delete', 'soft-deleted', siteId);
     return reply.code(200).send({ data: deleted, requestId: req.id });
   });
 
@@ -285,7 +354,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     if (!requireRole(req, reply, 'admin')) return;
     const pagination = parsePagination(req, reply);
     if (!pagination) return;
-    const { items, total } = repo.auditLog(pagination.limit, pagination.offset);
+    const { items, total } = await repo.auditLog(pagination.limit, pagination.offset);
     return reply.code(200).send({ data: items, total, limit: pagination.limit, offset: pagination.offset, requestId: req.id });
   });
 

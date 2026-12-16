@@ -1,16 +1,44 @@
+import { Pool } from 'pg';
 import { buildApp } from './app.js';
 import { parseApiKeysEnv } from './auth.js';
+import { OidcVerifier } from './oidc.js';
+import { InMemoryRateLimiter, PostgresRateLimiter, type RateLimiter } from './ratelimit.js';
+import { InMemoryInvestigationRepository, type InvestigationRepository } from './store.js';
+import { PostgresInvestigationRepository } from './store.postgres.js';
+import { TemporalInvestigationStarter } from './temporal.js';
 
 const production = process.env['NODE_ENV'] === 'production';
 const apiKeys = parseApiKeysEnv(process.env['MINEOS_API_KEYS_JSON']);
+const oidc = OidcVerifier.fromEnv();
+const databaseUrl = process.env['DATABASE_URL'];
 
-if (production && apiKeys.length === 0) {
-  // Fail closed: a production API without configured keys would be wide open.
-  console.error('FATAL: NODE_ENV=production requires MINEOS_API_KEYS_JSON with at least one API key.');
+if (production && apiKeys.length === 0 && !oidc) {
+  // Fail closed: a production API without configured identity would be wide open.
+  console.error('FATAL: NODE_ENV=production requires MINEOS_API_KEYS_JSON and/or OIDC_ISSUER+OIDC_AUDIENCE.');
   process.exit(1);
 }
-if (!production && apiKeys.length === 0) {
-  console.warn('WARNING: no API keys configured — development fallback authentication is active. Do not expose this instance.');
+if (production && !databaseUrl) {
+  // Fail closed: production records must be durable and multi-instance safe.
+  console.error('FATAL: NODE_ENV=production requires DATABASE_URL (Postgres). In-memory storage is development-only.');
+  process.exit(1);
+}
+if (!production && apiKeys.length === 0 && !oidc) {
+  console.warn('WARNING: no API keys or OIDC configured — development fallback authentication is active. Do not expose this instance.');
+}
+if (!databaseUrl) {
+  console.warn('WARNING: DATABASE_URL unset — using the non-durable in-memory repository (development only).');
+}
+
+let repository: InvestigationRepository;
+let rateLimiter: RateLimiter;
+if (databaseUrl) {
+  const pool = new Pool({ connectionString: databaseUrl, max: Number(process.env['PG_POOL_MAX'] ?? 10) });
+  repository = new PostgresInvestigationRepository(pool);
+  rateLimiter = new PostgresRateLimiter(pool);
+  console.log(`Postgres repository configured (${new URL(databaseUrl).host}).`);
+} else {
+  repository = new InMemoryInvestigationRepository();
+  rateLimiter = new InMemoryRateLimiter();
 }
 
 const corsOrigins = (process.env['CORS_ORIGINS'] ?? '')
@@ -18,15 +46,25 @@ const corsOrigins = (process.env['CORS_ORIGINS'] ?? '')
   .map((s) => s.trim())
   .filter(Boolean);
 const rateLimitPerMin = Number(process.env['RATE_LIMIT_PER_MIN'] ?? 120);
+const temporal = TemporalInvestigationStarter.fromEnv();
+if (temporal) console.log('Temporal workflow starter configured (investigations will start workflows best-effort).');
 
-const app = buildApp({ apiKeys, production, corsOrigins, rateLimitPerMin, logger: true });
+const app = buildApp({ apiKeys, oidc: oidc ?? undefined, production, corsOrigins, rateLimitPerMin, repository, rateLimiter, temporal, logger: true });
 
 const port = Number(process.env['PORT'] ?? 8787);
 const host = process.env['HOST'] ?? '0.0.0.0';
 
+let shuttingDown = false;
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
-    app.close().then(() => process.exit(0)).catch(() => process.exit(1));
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.close()
+      .then(async () => {
+        await repository.close().catch(() => undefined);
+        process.exit(0);
+      })
+      .catch(() => process.exit(1));
   });
 }
 

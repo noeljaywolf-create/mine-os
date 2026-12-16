@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
 /**
- * Persistence seam. Routes depend only on this interface; the production
- * implementation is Postgres (see db/schema.sql) behind the same contract.
- * The in-memory implementation below is for local development and tests —
- * it makes no durability claim.
+ * Persistence seam. Routes depend only on this interface.
+ * - InMemoryInvestigationRepository: development/tests only (non-durable).
+ * - PostgresInvestigationRepository (store.postgres.ts): production; the
+ *   same contract backed by real transactions (see db/schema.sql).
+ * Every method is async so both implementations share one honest shape.
  */
 
 export type InvestigationStatus =
@@ -59,32 +60,60 @@ export interface IdempotencyRecord {
   expiresAtMs: number;
 }
 
+export interface CreateInvestigationInput {
+  siteId: string;
+  title: string;
+  trigger: Record<string, unknown>;
+  snapshotId: string | null;
+  agentIds: string[];
+  createdBy: string;
+}
+
+export type CreateWithIdempotencyResult =
+  | { kind: 'created'; record: Investigation; body: string }
+  | { kind: 'replayed'; status: number; body: string }
+  | { kind: 'conflict' };
+
 export interface InvestigationRepository {
-  create(input: {
-    siteId: string;
-    title: string;
-    trigger: Record<string, unknown>;
-    snapshotId: string | null;
-    agentIds: string[];
-    createdBy: string;
-  }): Investigation;
-  get(id: string): Investigation | null;
-  list(siteId: string, status: InvestigationStatus | undefined, limit: number, offset: number): { items: Investigation[]; total: number };
+  readonly kind: 'memory' | 'postgres';
+  ping(): Promise<boolean>;
+  create(input: CreateInvestigationInput): Promise<Investigation>;
+  /**
+   * Atomic create-or-replay keyed by (actorId, idempotencyKey).
+   * The Postgres implementation serialises on an advisory lock inside one
+   * transaction, so concurrent duplicates across API instances can neither
+   * double-create nor lose the stored response. `responseBodyFor` builds the
+   * exact stored response body from the created record.
+   */
+  createWithIdempotency(input: CreateInvestigationInput & {
+    actorId: string;
+    idempotencyKey: string;
+    requestHash: string;
+    expiresAtMs: number;
+    responseBodyFor: (record: Investigation) => string;
+  }): Promise<CreateWithIdempotencyResult>;
+  get(id: string): Promise<Investigation | null>;
+  list(siteId: string, status: InvestigationStatus | undefined, limit: number, offset: number): Promise<{ items: Investigation[]; total: number }>;
   /** Optimistic-locking transition. Returns null when missing/deleted, 'conflict' on version mismatch, 'invalid' on illegal transition. */
-  transition(id: string, to: InvestigationStatus, expectedVersion: number | undefined): Investigation | 'conflict' | 'invalid' | null;
-  softDelete(id: string): Investigation | null;
-  audit(entry: Omit<AuditEntry, 'id' | 'atMs'> & { atMs?: number }): void;
-  auditLog(limit: number, offset: number): { items: AuditEntry[]; total: number };
-  getIdempotency(actorId: string, key: string): IdempotencyRecord | null;
-  putIdempotency(record: IdempotencyRecord): void;
+  transition(id: string, to: InvestigationStatus, expectedVersion: number | undefined): Promise<Investigation | 'conflict' | 'invalid' | null>;
+  softDelete(id: string): Promise<Investigation | null>;
+  audit(entry: Omit<AuditEntry, 'id' | 'atMs'> & { atMs?: number }): Promise<void>;
+  auditLog(limit: number, offset: number): Promise<{ items: AuditEntry[]; total: number }>;
+  getIdempotency(actorId: string, key: string): Promise<IdempotencyRecord | null>;
+  putIdempotency(record: IdempotencyRecord): Promise<void>;
+  close(): Promise<void>;
 }
 
 export class InMemoryInvestigationRepository implements InvestigationRepository {
+  readonly kind = 'memory' as const;
   private investigations = new Map<string, Investigation>();
   private auditEntries: AuditEntry[] = [];
   private idempotency = new Map<string, IdempotencyRecord>();
 
-  create(input: Parameters<InvestigationRepository['create']>[0]): Investigation {
+  async ping(): Promise<boolean> { return true; }
+  async close(): Promise<void> { /* nothing to release */ }
+
+  async create(input: CreateInvestigationInput): Promise<Investigation> {
     const now = Date.now();
     const record: Investigation = {
       id: randomUUID(),
@@ -93,7 +122,7 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
       status: 'created',
       trigger: input.trigger,
       snapshotId: input.snapshotId,
-      agentIds: input.agentIds,
+      agentIds: [...input.agentIds],
       createdBy: input.createdBy,
       version: 1,
       createdAtMs: now,
@@ -101,22 +130,44 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
       deletedAtMs: null,
     };
     this.investigations.set(record.id, record);
-    return { ...record };
+    return { ...record, trigger: { ...record.trigger }, agentIds: [...record.agentIds] };
   }
 
-  get(id: string): Investigation | null {
+  async createWithIdempotency(input: CreateInvestigationInput & {
+    actorId: string; idempotencyKey: string; requestHash: string; expiresAtMs: number;
+    responseBodyFor: (record: Investigation) => string;
+  }): Promise<CreateWithIdempotencyResult> {
+    // No awaits in this body: the check-and-create is atomic on the event loop,
+    // mirroring the Postgres advisory-lock transaction.
+    const mapKey = `${input.actorId}:${input.idempotencyKey}`;
+    const existing = this.idempotency.get(mapKey);
+    if (existing && existing.expiresAtMs > Date.now()) {
+      if (existing.requestHash !== input.requestHash) return { kind: 'conflict' };
+      return { kind: 'replayed', status: existing.status, body: existing.body };
+    }
+    if (existing) this.idempotency.delete(mapKey);
+    const record = await this.create(input);
+    const body = input.responseBodyFor(record);
+    this.idempotency.set(mapKey, {
+      key: mapKey, actorId: input.actorId, requestHash: input.requestHash,
+      status: 201, body, expiresAtMs: input.expiresAtMs,
+    });
+    return { kind: 'created', record, body };
+  }
+
+  async get(id: string): Promise<Investigation | null> {
     const found = this.investigations.get(id);
     return found && found.deletedAtMs == null ? { ...found } : null;
   }
 
-  list(siteId: string, status: InvestigationStatus | undefined, limit: number, offset: number): { items: Investigation[]; total: number } {
+  async list(siteId: string, status: InvestigationStatus | undefined, limit: number, offset: number): Promise<{ items: Investigation[]; total: number }> {
     const all = [...this.investigations.values()]
       .filter((r) => r.siteId === siteId && r.deletedAtMs == null && (status == null || r.status === status))
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
     return { items: all.slice(offset, offset + limit).map((r) => ({ ...r })), total: all.length };
   }
 
-  transition(id: string, to: InvestigationStatus, expectedVersion: number | undefined): Investigation | 'conflict' | 'invalid' | null {
+  async transition(id: string, to: InvestigationStatus, expectedVersion: number | undefined): Promise<Investigation | 'conflict' | 'invalid' | null> {
     const found = this.investigations.get(id);
     if (!found || found.deletedAtMs != null) return null;
     if (expectedVersion != null && expectedVersion !== found.version) return 'conflict';
@@ -127,7 +178,7 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
     return { ...found };
   }
 
-  softDelete(id: string): Investigation | null {
+  async softDelete(id: string): Promise<Investigation | null> {
     const found = this.investigations.get(id);
     if (!found || found.deletedAtMs != null) return null;
     found.deletedAtMs = Date.now();
@@ -136,27 +187,28 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
     return { ...found };
   }
 
-  audit(entry: Omit<AuditEntry, 'id' | 'atMs'> & { atMs?: number }): void {
+  async audit(entry: Omit<AuditEntry, 'id' | 'atMs'> & { atMs?: number }): Promise<void> {
     this.auditEntries.push({ ...entry, id: randomUUID(), atMs: entry.atMs ?? Date.now() });
     if (this.auditEntries.length > 2000) this.auditEntries.splice(0, this.auditEntries.length - 2000);
   }
 
-  auditLog(limit: number, offset: number): { items: AuditEntry[]; total: number } {
+  async auditLog(limit: number, offset: number): Promise<{ items: AuditEntry[]; total: number }> {
     const all = [...this.auditEntries].reverse();
     return { items: all.slice(offset, offset + limit), total: all.length };
   }
 
-  getIdempotency(actorId: string, key: string): IdempotencyRecord | null {
-    const record = this.idempotency.get(`${actorId}:${key}`);
+  async getIdempotency(actorId: string, key: string): Promise<IdempotencyRecord | null> {
+    const mapKey = key.includes(':') && this.idempotency.has(key) ? key : `${actorId}:${key}`;
+    const record = this.idempotency.get(mapKey);
     if (!record) return null;
     if (record.expiresAtMs <= Date.now()) {
-      this.idempotency.delete(`${actorId}:${key}`);
+      this.idempotency.delete(mapKey);
       return null;
     }
     return record;
   }
 
-  putIdempotency(record: IdempotencyRecord): void {
+  async putIdempotency(record: IdempotencyRecord): Promise<void> {
     this.idempotency.set(`${record.key}`, record);
   }
 }

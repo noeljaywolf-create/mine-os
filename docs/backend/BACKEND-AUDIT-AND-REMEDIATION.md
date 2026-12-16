@@ -74,13 +74,24 @@ Authentication (hashed API keys, constant-time compare, production fail-closed, 
 - Dependency audit: 4 production advisories remain, all requiring major bumps (see §6-M4).
 
 ## 6. Remaining technical debt (prioritised)
-1. **Wire Postgres**: implement `InvestigationRepository` on `pg` against `db/schema.sql`; run migrations in CI; add DB integration tests (constraints, concurrent transitions, idempotency races under real transactions).
-2. **Identity**: replace API keys with OIDC/SSO + short-lived tokens; per-role dispatch enforcement server-side (closes C6); MFA for admin roles.
-3. **Multi-instance safety**: move rate-limit buckets, idempotency store and audit log from process memory to the database/shared store before scaling beyond one instance.
-4. **Dependency majors**: zod v4, react-router v7, echarts latest — schedule as their own tested migration; keep the mitigations above until then.
-5. **Temporal completion**: API client wiring (start/query/signal investigations), per-package tsconfigs + NodeNext-compatible imports, workflow payload bounds, load/scale testing of agent dispatch.
-6. **Operational**: TLS termination, secrets manager, structured log shipping, metrics/alerting, backup/restore drills, retention jobs (idempotency expiry, audit archival), pen-test.
-7. **Frontend↔API integration**: the SPA does not call this API yet (it runs the local kernel). Connect Investigations UI to the API behind the same auth model; keep the local kernel as simulation core.
+_Status updated by the enterprise pass below; struck-through items are done._
+1. ~~**Wire Postgres**~~ — **Done:** `PostgresInvestigationRepository` (`store.postgres.ts`) with transactional idempotency (advisory lock), guarded optimistic-locking updates, `npm run db:migrate`, and a real-Postgres integration suite (`postgres.test.ts`, gated on `MINEOS_TEST_DATABASE_URL`). Production startup now **fails closed without DATABASE_URL**.
+2. ~~**Identity**~~ — **Done (API side):** OIDC RS256 JWT verification against the issuer JWKS (`oidc.ts`: iss/aud/exp/nbf, role-claim mapping, sites-claim scoping, admin all-sites, no-sites-claim = no access). API keys remain as machine credentials. Still open: IdP-side MFA policy (IdP configuration, not code), and gateway-side dispatch authorisation per commissioned site (closes C6 in the plant path).
+3. ~~**Multi-instance safety**~~ — **Done:** rate limiting moved to a shared-store seam with a Postgres implementation (atomic upsert on `rate_windows`); idempotency and audit were already repository-backed and are now Postgres-backed in production. In-memory variants remain for dev/tests only.
+4. **Dependency majors**: zod v4, react-router v7, echarts latest — schedule as their own tested migration; keep the mitigations above until then. _(unchanged)_
+5. **Temporal completion**: API client wiring **done** (`temporal.ts`: best-effort workflow start on create, `POST /investigations/:id/approval` signal endpoint, env-gated by `TEMPORAL_ADDRESS`); still open: running a Temporal cluster, workflow query endpoint, per-package tsconfigs + NodeNext-compatible imports, workflow payload bounds, load/scale testing of agent dispatch.
+6. **Operational**: TLS termination, secrets manager, structured log shipping, metrics/alerting, backup/restore drills, retention jobs (idempotency expiry, audit archival), pen-test. _(unchanged; Dockerfile + docker-compose starter added)_
+7. **Frontend↔API integration**: the SPA does not call this API yet (it runs the local kernel). Connect Investigations UI to the API behind the same auth model; keep the local kernel as simulation core. _(unchanged — the one large client item still open)_
 
 ## 7. Production-readiness verdict
 **Pilot-ready foundation, not production-ready plant control.** The API now has the security, validation, idempotency, concurrency and audit basics a production service requires, proven by contract tests — but persistence is in-memory, identity is API keys, and nothing has been load- or failure-tested at scale. No real-world control claim should be made until items 1–3 are done and a commissioned gateway with interlock proving exists per site (see Governance checklist and the Energy control inventory, which map 1:1 to that work).
+
+## 8. Enterprise pass addendum (2026-12-16)
+Implemented items 1–3 and the API side of 5 above, plus deployment artefacts:
+- **Postgres production repository** with transactions/advisory-lock idempotency, guarded optimistic-locking updates, soft delete, append-only audit with stable `seq` ordering; `db:migrate` runner; production fail-closed without `DATABASE_URL`.
+- **OIDC identity**: RS256 JWT verification (JWKS discovery + caching), configurable role/sites claims, least-privilege site scoping; API keys retained for machine credentials; dev fallback disabled whenever OIDC is configured.
+- **Multi-instance stores**: Postgres-backed fixed-window rate limiter; idempotency/audit in Postgres. `/ready` now probes the store and reports auth methods, store and limiter kinds (503 when the store is unreachable).
+- **Temporal wiring**: env-gated starter (best-effort on create, audited failures), approval signal endpoint.
+- **Deployment**: `apps/api/Dockerfile`, root `docker-compose.yml` (Postgres + API, healthchecks, migration-on-start), `apps/api/.env.example`.
+- **Evidence**: API suite 19/19 + 1 Postgres integration test passing against a real Postgres 16 (transactions, locking, idempotency replay over HTTP proved end-to-end with the built server in production mode); production startup without `DATABASE_URL` verified to exit 1.
+- **Still not enterprise-complete**: SPA↔API integration (item 7), dependency majors (item 4), Temporal cluster + query path/load testing, TLS/secrets/backups/observability/pen-test (item 6), IdP MFA policy, and commissioned-gateway proving per site. The honest verdict moves from "pilot-ready foundation" to **"enterprise-capable backend foundation; enterprise deployment pending the items above"**.

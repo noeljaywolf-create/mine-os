@@ -21,9 +21,14 @@ export interface ApiKeyRecord {
 export interface Actor {
   id: string;
   role: ApiRole;
-  sites: string[];
+  /** Allowed site ids. `null` = all sites (only for explicitly privileged
+   *  principals: legacy admin API keys with no site list, admin OIDC tokens,
+   *  or the dev fallback). An empty array means NO site access. */
+  sites: string[] | null;
   /** True only for the explicit development fallback (no keys configured, non-production). */
   devFallback: boolean;
+  /** Authentication method that produced this actor. */
+  via?: 'api-key' | 'oidc' | 'dev-fallback';
 }
 
 export function hashApiKey(secret: string): string {
@@ -63,13 +68,17 @@ export function parseApiKeysEnv(raw: string | undefined): ApiKeyRecord[] {
 export function authenticate(secret: string | undefined, keys: ApiKeyRecord[], production: boolean): Actor | null {
   if (keys.length === 0) {
     // Explicit development fallback only; production startup refuses this state.
-    return production ? null : { id: 'dev', role: 'admin', sites: [], devFallback: true };
+    // (When OIDC is configured, app.ts only reaches this fallback after OIDC
+    // verification has produced no actor.)
+    return production ? null : { id: 'dev', role: 'admin', sites: null, devFallback: true, via: 'dev-fallback' };
   }
   if (!secret) return null;
   const digest = hashApiKey(secret);
   for (const record of keys) {
     if (safeEqualHex(digest, record.keyHash)) {
-      return { id: record.id, role: record.role, sites: record.sites, devFallback: false };
+      // Legacy semantics: an API key with no site list may access all sites.
+      // Configure explicit site lists for least-privilege keys.
+      return { id: record.id, role: record.role, sites: record.sites.length === 0 ? null : record.sites, devFallback: false, via: 'api-key' };
     }
   }
   return null;
@@ -80,5 +89,5 @@ export function roleAtLeast(actor: Actor, minimum: ApiRole): boolean {
 }
 
 export function actorCanAccessSite(actor: Actor, siteId: string): boolean {
-  return actor.sites.length === 0 || actor.sites.includes(siteId);
+  return actor.sites === null || actor.sites.includes(siteId);
 }
