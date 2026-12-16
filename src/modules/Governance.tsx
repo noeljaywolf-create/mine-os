@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Lock, Send, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { MODULE_BY_ID } from '../app/modules';
@@ -49,6 +50,10 @@ export function Governance() {
   const run = useRun();
   const operatingMode = useMineStore((s) => s.operatingMode);
   const setOperatingMode = useMineStore((s) => s.setOperatingMode);
+  const controlAccess = useMineStore((s) => s.controlAccess);
+  const setControlAccess = useMineStore((s) => s.setControlAccess);
+  const canExecute = useMineStore((s) => s.can('scenario.execute'));
+  const [accessMsg, setAccessMsg] = useState('');
   const controlIntents = useMineStore((s) => s.controlIntents);
   const dispatchControlIntent = useMineStore((s) => s.dispatchControlIntent);
   const pilot = useMineStore((s) => s.pilot);
@@ -58,7 +63,9 @@ export function Governance() {
     { label: 'Gateway configured', state: pilot.gatewayUrl ? 'pass' : 'blocked', detail: pilot.gatewayUrl ? pilot.gatewayUrl : 'No gateway URL — intents would only queue locally, never dispatch' },
     { label: 'Gateway reachable (last poll)', state: !pilot.gatewayUrl ? 'blocked' : pilot.lastError ? 'gap' : 'pass', detail: pilot.lastError ? `Last poll failed (${pilot.gatewayFailures} attempt(s), retrying with backoff): ${pilot.lastError}` : pilot.gatewayUrl ? 'No poll error recorded' : 'Connect a gateway on the Integrations page' },
     { label: 'Operational mode', state: operatingMode === 'operational' ? 'pass' : 'blocked', detail: operatingMode === 'operational' ? 'Control intents may dispatch to the configured gateway' : 'Test/read-only: dispatch is blocked and recorded as blocked-test-mode' },
-    { label: 'Per-role dispatch restriction', state: 'gap', detail: 'Not enforced in this demo build — dispatchControlIntent does not check role capability. Enterprise deployment must gate it server-side with real IAM' },
+    { label: 'Control access (read-only / read & control)', state: controlAccess === 'read-control' ? 'pass' : 'blocked', detail: controlAccess === 'read-control' ? 'Read & control: device actions dispatch to the gateway first and mirror locally only on acknowledgement (fail-closed)' : 'Read-only: device actions apply to the simulation only — no gateway commands are sent' },
+    { label: 'Read & control prerequisites', state: operatingMode === 'operational' && pilot.gatewayUrl && canExecute ? 'pass' : 'blocked', detail: `Needs Operational mode (${operatingMode === 'operational' ? 'on' : 'off'}), configured gateway (${pilot.gatewayUrl ? 'configured' : 'missing'}), and scenario.execute for this role (${canExecute ? 'held' : 'missing'})` },
+    { label: 'Per-role dispatch restriction', state: 'gap', detail: 'Enforced in this client: controlDevice and dispatchControlIntent check the acting role capability per action and fail closed (blocked-insufficient-role). Production still requires server-side IAM at the gateway/API — browser checks are not a security boundary' },
     { label: 'Simulated edits allowed (not replay)', state: replayActive ? 'blocked' : 'pass', detail: replayActive ? 'Replay is read-only: leave replay to apply simulated controls' : 'Live scenario: simulated controls apply' },
     { label: 'Editable scenario (not baseline)', state: scenario.isBaseline ? 'blocked' : 'pass', detail: scenario.isBaseline ? 'Baseline is immutable — branch the scenario for simulated controls' : 'Branch scenario: simulated controls apply' },
     { label: 'Backup switching prerequisites', state: eng.switchingApproved && eng.electricalRedundancy && eng.generatorAvailable !== false ? 'pass' : 'blocked', detail: eng.switchingApproved && eng.electricalRedundancy && eng.generatorAvailable !== false ? 'Approved switching + independent path + generator available' : 'Needs switching approval + independent path + generator available (Energy / Engineering Lab)' },
@@ -70,8 +77,8 @@ export function Governance() {
       <ModuleHeader
         module={MODULE_BY_ID.governance}
         actions={
-          <Badge tone={operatingMode === 'operational' ? 'amber' : 'green'} dot>
-            {operatingMode === 'operational' ? 'operational mode' : 'test / read-only mode'}
+          <Badge tone={controlAccess === 'read-control' ? 'red' : operatingMode === 'operational' ? 'amber' : 'green'} dot>
+            {controlAccess === 'read-control' ? 'read & control' : operatingMode === 'operational' ? 'operational · read-only access' : 'test / read-only mode'}
           </Badge>
         }
       >
@@ -99,13 +106,30 @@ export function Governance() {
                 <Button size="sm" variant={operatingMode === 'operational' ? 'primary' : 'outline'} onClick={() => setOperatingMode('operational')}>Enable Operational</Button>
                 <Button size="sm" variant="outline" disabled={!pilot.gatewayUrl} onClick={() => { if (pilot.gatewayUrl) void dispatchControlIntent({ target: pilot.gatewayUrl, action: 'ping', payload: { source: 'governance-ui' } }); }}><Send size={12} /> Dispatch test intent</Button>
               </div>
+              <div className="mt-1 border-t border-[color:var(--hairline)] pt-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="label-micro">Device control access</span>
+                  <Badge tone={controlAccess === 'read-only' ? 'green' : 'neutral'}>Read-only</Badge>
+                  <Badge tone={controlAccess === 'read-control' ? 'red' : 'neutral'}>Read &amp; control</Badge>
+                  <span className="text-2xs text-ink-500">Current: <strong className="text-ink-200">{controlAccess}</strong></span>
+                </div>
+                <p className="mt-1 text-2xs leading-relaxed text-ink-400">
+                  <strong>Read-only:</strong> pump, feeder, utility, generator and battery buttons apply to the simulation scenario only — nothing is sent to plant. <br />
+                  <strong>Read &amp; control:</strong> the same buttons first POST the command to the commissioned gateway (<span className="font-mono">/control</span>, with a commandId) and update the simulation only after the gateway acknowledges. Rejection, outage, missing Operational mode or missing capability fail closed — the local state is not changed. Enabling requires Operational mode + a configured gateway + the <span className="font-mono">scenario.execute</span> capability; switching back to Test mode downgrades access to read-only automatically.
+                </p>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  <Button size="sm" variant={controlAccess === 'read-only' ? 'primary' : 'outline'} onClick={() => setAccessMsg(setControlAccess('read-only').message)}>Read-only (simulation only)</Button>
+                  <Button size="sm" variant={controlAccess === 'read-control' ? 'primary' : 'outline'} onClick={() => setAccessMsg(setControlAccess('read-control').message)}>Enable Read &amp; Control</Button>
+                </div>
+                {accessMsg && <p role="status" className="mt-1 text-[11px] leading-relaxed text-ink-300">{accessMsg}</p>}
+              </div>
               {controlIntents.length > 0 && (
                 <div className="mt-1 max-h-40 overflow-auto rounded-[2px] border border-[color:var(--hairline)]">
                   <TableShell>
                     <thead><tr><Th>Time</Th><Th>Action</Th><Th>Target</Th><Th>Status</Th></tr></thead>
                     <tbody>
                       {controlIntents.slice(0, 8).map(i => (
-                        <tr key={i.id}><Td className="font-mono text-[9px]">{formatTimestamp(i.atMs)}</Td><Td>{i.action}</Td><Td className="font-mono text-[9px]">{i.target}</Td><Td><Badge tone={i.status==='dispatched'?'green':i.status==='failed'?'red':i.status==='blocked-test-mode'?'amber':'neutral'}>{i.status}</Badge></Td></tr>
+                        <tr key={i.id}><Td className="font-mono text-[9px]">{formatTimestamp(i.atMs)}</Td><Td>{i.action}</Td><Td className="font-mono text-[9px]">{i.target}</Td><Td><Badge tone={i.status==='dispatched'?'green':i.status==='failed'?'red':i.status.startsWith('blocked')?'amber':'neutral'}>{i.status}</Badge></Td></tr>
                       ))}
                     </tbody>
                   </TableShell>
@@ -231,6 +255,7 @@ export function Governance() {
               <KeyValue label="Seed" value={String(scenario.seed)} />
               <KeyValue label="Sim clock" value={now} />
               <KeyValue label="Operating mode" value={operatingMode} />
+              <KeyValue label="Control access" value={controlAccess} />
               <KeyValue label="Pilot source" value={pilot.mode + (pilot.gatewayUrl ? ` (${pilot.gatewayUrl})` : '')} mono={false} />
               <KeyValue label="Engine" value="mine-os deterministic core (unchanged)" />
               <KeyValue label="Persistence" value="browser-local (session/profiles/rules/history/exports) + in-memory run state" mono={false} />

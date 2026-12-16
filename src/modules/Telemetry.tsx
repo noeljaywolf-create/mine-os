@@ -66,6 +66,7 @@ export function Telemetry() {
   const clock = run.world.clock;
   const scenario = useActiveScenario();
   const pilot = useMineStore((s) => s.pilot);
+  const controlAccess = useMineStore((s) => s.controlAccess);
   const loadPilotBundle = useMineStore((s) => s.loadPilotBundle);
   const unloadPilot = useMineStore((s) => s.unloadPilot);
   const connectGateway = useMineStore((s) => s.connectGateway);
@@ -269,7 +270,7 @@ export function Telemetry() {
       </ModuleHeader>
       {(pilot.mode === 'pilot-replay' || pilot.mode === 'live-gateway') && (
         <Notice tone="blue" title={pilot.mode === 'live-gateway' ? `Live gateway: ${pilot.gatewayUrl}` : `Pilot mode: ${pilot.dataset?.config.pilot.label ?? 'replay'}`} icon={<ShieldQuestion size={13} />}>
-          Read-only data source (core engine unchanged). No plant control commands. {pilot.dataset?.config.pilot.notes ?? 'Live samples polled via pluggable gateway/adapter contract.'}
+          Data ingestion is read-only (core engine unchanged). Device control access is currently <strong>{controlAccess}</strong>{controlAccess === 'read-control' ? ' — device actions dispatch to the gateway /control endpoint first and fail closed on rejection' : ' — device buttons act on the simulation only and send nothing'} (manage in Governance). {pilot.dataset?.config.pilot.notes ?? 'Live samples polled via pluggable gateway/adapter contract.'}
         </Notice>
       )}
       <p className="my-2 text-xs"><Link to="/app/engineering?view=investigation" className="text-signal-cyanBright">Open sensor failure, scaling, delayed-sample and contradiction investigation {'->'}</Link></p>
@@ -473,8 +474,10 @@ export function Telemetry() {
             </Panel>
           )}
 
-          <Notice tone="blue" title="Read-only pilot posture" icon={<ShieldQuestion size={13} />}>
-            Pilot MVP imports and replays data for analysis; it does not command plant equipment or write to control systems.
+          <Notice tone="blue" title={controlAccess === 'read-control' ? 'Read & control posture' : 'Read-only pilot posture'} icon={<ShieldQuestion size={13} />}>
+            {controlAccess === 'read-control'
+              ? <>Read &amp; control is enabled: authorised device actions POST a commandId-bearing command to the gateway <span className="font-mono">/control</span> endpoint and mirror locally only on acknowledgement. Manage or revoke this in Governance.</>
+              : 'Pilot data is read-only for ingestion. Device buttons act on the simulation only unless read & control is enabled in Governance (requires Operational mode + configured gateway + scenario.execute).'}
           </Notice>
 
           <Panel>
@@ -482,6 +485,7 @@ export function Telemetry() {
             <div className="grid grid-cols-2 gap-1.5 px-3 py-2 text-2xs">
               <KeyValue label="Mode" value={pilot.mode} />
               <KeyValue label="Gateway" value={pilot.gatewayUrl ?? '—'} />
+              <KeyValue label="Control access" value={controlAccess} />
               <KeyValue label="Sensors live" value={String(sensors.filter(s => derived.sensorStates[s.id]?.freshness === 'live').length)} />
               <KeyValue label="Stale/expired" value={String(sensors.filter(s => ['stale','expired'].includes(derived.sensorStates[s.id]?.freshness ?? '')).length)} />
               <KeyValue label="Unavailable" value={String(sensors.filter(s => derived.sensorStates[s.id]?.freshness === 'unavailable').length)} />

@@ -1,6 +1,8 @@
-# Integration Today (Read-only, simple)
+# Integration Today (Read-only first, read & control when commissioned)
 
-Goal: get generator/monitor data into MINE OS **read-only** as fast as possible.
+Goal: get generator/monitor data into MINE OS **read-only** as fast as possible,
+then enable **read & control** against a commissioned gateway when the site is
+ready (see `docs/operations/CONTROL-MODES.md` for the full contract).
 
 ## Fastest guaranteed demo path (works even if monitor details unknown)
 1. Start app: `npm run dev` (or use latest published build) and open **Telemetry & Integrations** (`/app/telemetry`).
@@ -37,3 +39,17 @@ MINE OS connects to a **read-only HTTP gateway URL** (not directly to Modbus/OPC
 - URL is base gateway (e.g. `http://192.168.1.50:8080`), correct http/https, reachable, CORS allowed.
 - "Did not respond to /health, /catalog, or /samples/latest" = gateway not running, wrong URL/port, unreachable, or contract mismatch. Test endpoints in a browser.
 - Read-only only: no plant control. Validate units/mappings/freshness against the real monitor.
+
+## Read & control (commissioned gateways only)
+- The gateway additionally exposes **`POST /control`** → accepts
+  `{ commandId, target, action, payload, actor, role, atMs, mode, access }`
+  and replies `{ accepted: true, commandId, receivedAtMs }` (or
+  `accepted:false` / non-2xx to refuse). MINE OS mirrors the change into the
+  simulation only on acknowledgement and fails closed otherwise.
+- Site enablement: Governance → Enable Operational → Enable Read & Control
+  (requires configured gateway + `scenario.execute` capability). Default is
+  read-only: device buttons then act on the simulation only.
+- `scripts/simple-gateway.mjs` implements `/control` as a template that
+  records + acknowledges commands only — it drives no plant. A commissioned
+  site gateway must map target+action to real PLC/Modbus/OPC UA points,
+  enforce authorisation/interlocks server-side, and deduplicate on `commandId`.

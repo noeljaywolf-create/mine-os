@@ -51,9 +51,9 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
   const capabilities = useCapabilities();
   const selectAsset = useMineStore((s) => s.selectAsset);
   const clearSelection = useMineStore((s) => s.clearSelection);
-  const setPumpMode = useMineStore((s) => s.setPumpMode);
+  const controlPumpMode = useMineStore((s) => s.controlPumpMode);
   const setPumpHealth = useMineStore((s) => s.setPumpHealth);
-  const setFeederStatus = useMineStore((s) => s.setFeederStatus);
+  const controlFeederStatus = useMineStore((s) => s.controlFeederStatus);
   const setSensorStale = useMineStore((s) => s.setSensorStale);
   const setSumpInflowMultiplier = useMineStore((s) => s.setSumpInflowMultiplier);
 
@@ -198,7 +198,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
                 <Select
                   value={pumpState.mode}
                   disabled={immutable}
-                  onChange={(event) => setPumpMode(pump.id, event.target.value as PumpMode)}
+                  onChange={(event) => { void controlPumpMode(pump.id, event.target.value as PumpMode); }}
                 >
                   <option value="running">running</option>
                   <option value="standby">standby</option>
@@ -249,7 +249,7 @@ export function AssetInspector({ assetId, embedded }: { assetId?: string | null;
                   size="xs"
                   variant={status === 'failed' ? 'danger' : status === 'energised' ? 'primary' : 'outline'}
                   disabled={immutable}
-                  onClick={() => setFeederStatus(feeder.id, status)}
+                  onClick={() => { void controlFeederStatus(feeder.id, status); }}
                 >
                   {status}
                 </Button>

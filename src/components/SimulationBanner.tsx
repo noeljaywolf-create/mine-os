@@ -5,15 +5,19 @@ import { useMineStore } from '../store/mineStore';
 export function SimulationBanner() {
   const pilot = useMineStore((s) => s.pilot);
   const operatingMode = useMineStore((s) => s.operatingMode);
+  const controlAccess = useMineStore((s) => s.controlAccess);
 
   const isLive = pilot.mode === 'live-gateway';
   const isReplay = pilot.mode === 'pilot-replay';
   const label = isLive ? 'Live data' : isReplay ? 'Pilot replay' : 'Simulation';
   const detail = isLive
-    ? `Connected to gateway (${pilot.gatewayUrl || 'configured endpoint'}) · read-only ingestion · ${operatingMode === 'operational' ? 'operational intents enabled if authorized' : 'test/read-only mode'}`
+    ? `Connected to gateway (${pilot.gatewayUrl || 'configured endpoint'}) · live ingestion · ${controlAccess === 'read-control' ? 'READ & CONTROL: device actions dispatch to gateway first' : 'read-only mode: device actions are simulation-only'} · ${operatingMode === 'operational' ? 'operational mode' : 'test mode'}`
     : isReplay
     ? 'Historical pilot dataset replay · read-only · validate mappings and backtest before decisions'
     : 'Deterministic synthetic model · no field connection · flows, levels and costs are modelled';
+  const fullDetail = controlAccess === 'read-control' && !isLive
+    ? `${detail} · READ & CONTROL enabled but no live gateway — device commands will fail closed`
+    : detail;
 
   return (
     <div className="flex shrink-0 items-center gap-3 overflow-hidden border-b border-[color:var(--hairline)] bg-ink-900 px-4 py-[5px]">
@@ -21,8 +25,8 @@ export function SimulationBanner() {
         {isLive ? <Radio size={12} /> : <FlaskConical size={12} />}
         <span className="whitespace-nowrap font-mono text-[9.5px] uppercase tracking-[0.2em]">{label}</span>
       </div>
-      <div className="min-w-0 flex-1 truncate font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-300" title={detail}>
-        {detail}
+      <div className="min-w-0 flex-1 truncate font-mono text-[9.5px] uppercase tracking-[0.1em] text-ink-300" title={fullDetail}>
+        {fullDetail}
       </div>
       <Link
         to="/app/governance"

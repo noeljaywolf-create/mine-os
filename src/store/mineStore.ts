@@ -73,16 +73,22 @@ export interface AlertEvent {
 }
 
 export type OperatingMode = 'test' | 'operational';
+/** Device-control access posture. 'read-only': device actions apply to the
+ * simulation only and never reach a gateway. 'read-control': device actions
+ * dispatch to the configured gateway first and mirror into the simulation
+ * only on acknowledgement; fail-closed on any block or failure. */
+export type ControlAccess = 'read-only' | 'read-control';
 export interface ControlIntent {
   id: string;
   atMs: number;
   actor: string;
   role: string;
   mode: OperatingMode;
+  access?: ControlAccess;
   target: string;
   action: string;
   payload?: any;
-  status: 'blocked-test-mode' | 'queued' | 'dispatched' | 'failed' | 'simulated-only';
+  status: 'blocked-test-mode' | 'blocked-not-operational' | 'blocked-no-gateway' | 'blocked-insufficient-role' | 'queued' | 'dispatched' | 'failed' | 'simulated-only';
   detail?: string;
 }
 
@@ -102,6 +108,18 @@ function readDemoDataEnabled(): boolean {
 }
 function persistDemoDataEnabled(enabled: boolean) {
   try { localStorage.setItem(DEMO_DATA_KEY, String(enabled)); } catch {}
+}
+
+const CONTROL_ACCESS_KEY = 'mineos.controlAccess';
+function readControlAccess(): ControlAccess {
+  if (typeof window === 'undefined') return 'read-only';
+  try {
+    const raw = localStorage.getItem(CONTROL_ACCESS_KEY);
+    return raw === 'read-control' ? 'read-control' : 'read-only';
+  } catch { return 'read-only'; }
+}
+function persistControlAccess(access: ControlAccess) {
+  try { localStorage.setItem(CONTROL_ACCESS_KEY, access); } catch {}
 }
 
 function makeEmptyMine(): MineDefinition {
@@ -310,9 +328,24 @@ export interface MineState {
   clearAlerts: () => void;
 
   operatingMode: OperatingMode;
+  controlAccess: ControlAccess;
   controlIntents: ControlIntent[];
   setOperatingMode: (mode: OperatingMode) => ActionResult;
+  setControlAccess: (access: ControlAccess) => ActionResult;
   dispatchControlIntent: (intent: { target: string; action: string; payload?: any; gatewayUrl?: string; controlPath?: string }) => Promise<ActionResult>;
+  /** Single gate for every device action. See CONTROL-MODES.md. */
+  controlDevice: (request: {
+    target: string;
+    action: string;
+    payload?: Record<string, unknown>;
+    capability?: Capability;
+    apply: () => ActionResult;
+    gatewayUrl?: string;
+    controlPath?: string;
+  }) => Promise<ActionResult>;
+  controlPumpMode: (pumpId: string, mode: PumpMode) => Promise<ActionResult>;
+  controlFeederStatus: (feederId: string, status: 'energised' | 'degraded' | 'failed' | 'isolated' | 'maintenance') => Promise<ActionResult>;
+  controlSourceDevice: (target: string, action: string, patch: Parameters<MineState['applyEngineeringOverrides']>[0]) => Promise<ActionResult>;
 
   // ---- derived access helpers
   getRun: () => ScenarioRun;
@@ -697,6 +730,7 @@ export const useMineStore = create<MineState>((set, get) => {
     alertRules: (typeof window !== 'undefined' ? (() => { try { return JSON.parse(localStorage.getItem('mineos.alertRules') || '[]') as AlertRule[]; } catch { return [] as AlertRule[]; } })() : [] as AlertRule[]),
     alertEvents: [] as AlertEvent[],
     operatingMode: (typeof window !== 'undefined' ? ((localStorage.getItem('mineos.operatingMode') as OperatingMode) || 'test') : 'test') as OperatingMode,
+    controlAccess: readControlAccess(),
     controlIntents: [] as ControlIntent[],
     toasts: [],
     comments: demoDataEnabled ? [
@@ -1531,20 +1565,55 @@ export const useMineStore = create<MineState>((set, get) => {
 
     setOperatingMode: (mode) => {
       try { localStorage.setItem('mineos.operatingMode', mode); } catch {}
+      const downgraded = mode === 'test' && get().controlAccess === 'read-control';
+      if (downgraded) {
+        persistControlAccess('read-only');
+        set({ controlAccess: 'read-only' });
+      }
       const msg = mode === 'operational'
         ? 'Operational mode enabled: authorized control intents may be dispatched to configured endpoints (audited). Use only with approved procedures.'
-        : 'Test/read-only mode enabled: external control dispatch is blocked; simulation/sandbox actions remain available for testing.';
-      set((s) => ({ operatingMode: mode, toasts: [...s.toasts, { id: uid('toast'), kind: (mode === 'operational' ? 'warning' : 'info') as ToastKind, title: 'Operating mode changed', message: msg, atMs: Date.now() }].slice(-4), activity: [...s.activity, { id: uid('act'), atMs: Date.now(), atSimSec: s.getRun().world.clock.elapsedSec, actor: s.actorName, role: roleName(s.role), kind: 'role' as const, summary: `Operating mode set to ${mode}`, refs: [] }].slice(-300) }));
+        : 'Test/read-only mode enabled: external control dispatch is blocked; simulation/sandbox actions remain available for testing.'
+          + (downgraded ? ' Control access was also downgraded to read-only.' : '');
+      set((s) => ({ operatingMode: mode, toasts: [...s.toasts, { id: uid('toast'), kind: (mode === 'operational' ? 'warning' : 'info') as ToastKind, title: 'Operating mode changed', message: msg, atMs: Date.now() }].slice(-4), activity: [...s.activity, { id: uid('act'), atMs: Date.now(), atSimSec: s.getRun().world.clock.elapsedSec, actor: s.actorName, role: roleName(s.role), kind: 'role' as const, summary: `Operating mode set to ${mode}${downgraded ? ' (control access downgraded to read-only)' : ''}`, refs: [] }].slice(-300) }));
+      return { ok: true, message: msg };
+    },
+
+    setControlAccess: (access) => {
+      const s = get();
+      if (access === 'read-only') {
+        persistControlAccess('read-only');
+        const msg = 'Read-only control access: device actions apply to the simulation only. No gateway commands are sent.';
+        set((st) => ({ controlAccess: 'read-only' as ControlAccess, toasts: [...st.toasts, { id: uid('toast'), kind: 'info' as const, title: 'Control access: read-only', message: msg, atMs: Date.now() }].slice(-4), activity: [...st.activity, { id: uid('act'), atMs: Date.now(), atSimSec: st.getRun().world.clock.elapsedSec, actor: st.actorName, role: roleName(st.role), kind: 'role' as const, summary: 'Control access set to read-only (simulation only)', refs: [] }].slice(-300) }));
+        return { ok: true, message: msg };
+      }
+      const refusals: string[] = [];
+      if (s.operatingMode !== 'operational') refusals.push('Operational mode is not enabled (Governance)');
+      if (!s.pilot.gatewayUrl) refusals.push('no gateway is configured (Telemetry & Integrations)');
+      if (!s.can('scenario.execute')) refusals.push(`${roleName(s.role)} lacks the scenario.execute capability required for read & control`);
+      if (refusals.length > 0) {
+        const message = `Read & control refused (fail-closed): ${refusals.join('; ')}. Nothing was enabled and no command was sent.`;
+        set((st) => ({ toasts: [...st.toasts, { id: uid('toast'), kind: 'warning' as const, title: 'Read & control refused', message, atMs: Date.now() }].slice(-4), activity: [...st.activity, { id: uid('act'), atMs: Date.now(), atSimSec: st.getRun().world.clock.elapsedSec, actor: st.actorName, role: roleName(st.role), kind: 'role' as const, summary: `Read & control enable refused: ${refusals.join('; ')}`, refs: [] }].slice(-300) }));
+        return { ok: false, message };
+      }
+      persistControlAccess('read-control');
+      const msg = `Read & control enabled: device actions dispatch to ${s.pilot.gatewayUrl} first and mirror into the simulation only on gateway acknowledgement. Fail-closed on rejection or outage.`;
+      set((st) => ({ controlAccess: 'read-control' as ControlAccess, toasts: [...st.toasts, { id: uid('toast'), kind: 'warning' as const, title: 'Control access: read & control', message: msg, atMs: Date.now() }].slice(-4), activity: [...st.activity, { id: uid('act'), atMs: Date.now(), atSimSec: st.getRun().world.clock.elapsedSec, actor: st.actorName, role: roleName(st.role), kind: 'role' as const, summary: 'Control access set to read & control (gateway dispatch enabled)', refs: [] }].slice(-300) }));
       return { ok: true, message: msg };
     },
 
     dispatchControlIntent: async (intent) => {
       const s = get();
-      const base: ControlIntent = { id: uid('cmd'), atMs: Date.now(), actor: s.actorName, role: roleName(s.role), mode: s.operatingMode, target: intent.target, action: intent.action, payload: intent.payload, status: s.operatingMode === 'test' ? 'blocked-test-mode' : 'queued' };
+      const base: ControlIntent = { id: uid('cmd'), atMs: Date.now(), actor: s.actorName, role: roleName(s.role), mode: s.operatingMode, access: s.controlAccess, target: intent.target, action: intent.action, payload: intent.payload, status: s.operatingMode === 'test' ? 'blocked-test-mode' : 'queued' };
       if (s.operatingMode === 'test') {
         const detail = 'Blocked: test/read-only mode. Switch to Operational mode to dispatch authorized control intents.';
         const rec = { ...base, detail };
         set(st => ({ controlIntents: [rec, ...st.controlIntents].slice(0, 200), toasts: [...st.toasts, { id: uid('toast'), kind: 'warning' as const, title: 'Control intent blocked', message: detail, atMs: Date.now() }].slice(-4) }));
+        return { ok: false, message: detail };
+      }
+      if (intent.action !== 'ping' && !s.can('scenario.execute')) {
+        const detail = `Blocked: ${roleName(s.role)} lacks the scenario.execute capability required to dispatch control intents.`;
+        const rec = { ...base, status: 'blocked-insufficient-role' as const, detail };
+        set(st => ({ controlIntents: [rec, ...st.controlIntents].slice(0, 200), toasts: [...st.toasts, { id: uid('toast'), kind: 'error' as const, title: 'Control intent blocked', message: detail, atMs: Date.now() }].slice(-4) }));
         return { ok: false, message: detail };
       }
       let status: ControlIntent['status'] = 'queued';
@@ -1554,7 +1623,7 @@ export const useMineStore = create<MineState>((set, get) => {
       if (gw) {
         try {
           const url = `${String(gw).replace(/\/$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
-          const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: intent.target, action: intent.action, payload: intent.payload ?? {}, actor: base.actor, role: base.role, atMs: base.atMs }) });
+          const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ commandId: base.id, target: intent.target, action: intent.action, payload: intent.payload ?? {}, actor: base.actor, role: base.role, atMs: base.atMs }) });
           if (res.ok) { status = 'dispatched'; detail = `Dispatched to ${url}`; }
           else { status = 'failed'; detail = `Gateway rejected (${res.status}) at ${url}`; }
         } catch (e: any) {
@@ -1565,6 +1634,93 @@ export const useMineStore = create<MineState>((set, get) => {
       set(st => ({ controlIntents: [rec, ...st.controlIntents].slice(0, 200), toasts: [...st.toasts, { id: uid('toast'), kind: (status === 'dispatched' ? 'success' : status === 'failed' ? 'error' : 'info') as ToastKind, title: 'Control intent', message: detail, atMs: Date.now() }].slice(-4), activity: [...st.activity, { id: uid('act'), atMs: Date.now(), atSimSec: st.getRun().world.clock.elapsedSec, actor: st.actorName, role: roleName(st.role), kind: 'action' as const, summary: `Control intent ${status}: ${intent.action} ${intent.target}`, refs: [rec.id] }].slice(-300) }));
       return { ok: status === 'dispatched' || status === 'queued', message: detail };
     },
+
+    controlDevice: async (request) => {
+      const s = get();
+      const id = uid('cmd');
+      const atMs = Date.now();
+      const record = (status: ControlIntent['status'], detail: string, toastKind: ToastKind) => {
+        set((st) => ({
+          controlIntents: [{ id, atMs, actor: st.actorName, role: roleName(st.role), mode: st.operatingMode, access: st.controlAccess, target: request.target, action: request.action, payload: request.payload, status, detail }, ...st.controlIntents].slice(0, 200),
+          toasts: [...st.toasts, { id: uid('toast'), kind: toastKind, title: status === 'dispatched' ? 'Gateway acknowledged' : status === 'simulated-only' ? 'Simulation only' : 'Control blocked', message: detail, atMs: Date.now() }].slice(-4),
+          activity: [...st.activity, { id: uid('act'), atMs: Date.now(), atSimSec: st.getRun().world.clock.elapsedSec, actor: st.actorName, role: roleName(st.role), kind: 'action' as const, summary: `Device control ${status}: ${request.action} ${request.target} (${st.controlAccess})`, refs: [id] }].slice(-300),
+        }));
+      };
+      if (request.capability && !s.can(request.capability)) {
+        const detail = `Blocked: ${roleName(s.role)} lacks the ${request.capability} capability for ${request.action} ${request.target}. Not applied, nothing dispatched.`;
+        record('blocked-insufficient-role', detail, 'error');
+        return { ok: false, message: detail };
+      }
+      if (s.controlAccess === 'read-only') {
+        const applied = request.apply();
+        const detail = applied.ok
+          ? `Read-only mode: ${request.action} ${request.target} applied to the simulation only — no gateway command sent.`
+          : `Read-only mode: simulated apply refused for ${request.action} ${request.target}: ${applied.message}`;
+        record('simulated-only', detail, applied.ok ? 'info' : 'warning');
+        return applied.ok ? { ok: true, message: detail } : { ok: false, message: detail };
+      }
+      // read-control: dispatch first, mirror only on acknowledgement. Fail-closed.
+      if (s.operatingMode !== 'operational') {
+        const detail = `Blocked: read & control requires Operational mode (currently ${s.operatingMode}). Not applied, nothing dispatched.`;
+        record('blocked-not-operational', detail, 'error');
+        return { ok: false, message: detail };
+      }
+      const gw = request.gatewayUrl || s.pilot.gatewayUrl;
+      if (!gw) {
+        const detail = 'Blocked: read & control requires a configured gateway. Not applied, nothing dispatched.';
+        record('blocked-no-gateway', detail, 'error');
+        return { ok: false, message: detail };
+      }
+      const path = request.controlPath || '/control';
+      const url = `${String(gw).replace(/\/$/, '')}${path.startsWith('/') ? path : `/${path}`}`;
+      let ackBody: any = null;
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ commandId: id, target: request.target, action: request.action, payload: request.payload ?? {}, actor: s.actorName, role: roleName(s.role), atMs, mode: 'operational', access: 'read-control' }),
+        });
+        if (!res.ok) {
+          const detail = `Gateway rejected ${request.action} ${request.target} (${res.status}) at ${url}. Fail-closed: not applied locally.`;
+          record('failed', detail, 'error');
+          return { ok: false, message: detail };
+        }
+        ackBody = await res.json().catch(() => null);
+      } catch (e: any) {
+        const detail = `Dispatch to ${url} failed: ${e?.message || e}. Fail-closed: not applied locally.`;
+        record('failed', detail, 'error');
+        return { ok: false, message: detail };
+      }
+      if (ackBody && ackBody.accepted === false) {
+        const detail = `Gateway did not accept ${request.action} ${request.target}: ${ackBody.message ?? ackBody.reason ?? 'accepted=false'}. Fail-closed: not applied locally.`;
+        record('failed', detail, 'error');
+        return { ok: false, message: detail };
+      }
+      const applied = request.apply();
+      if (!applied.ok) {
+        const detail = `Gateway acknowledged ${request.action} ${request.target} (command ${id}) but the local simulation mirror refused: ${applied.message}. Real plant may now differ from the model — reconcile before further commands.`;
+        record('dispatched', detail, 'error');
+        return { ok: false, message: detail };
+      }
+      const detail = `Gateway acknowledged ${request.action} ${request.target} (command ${id}); mirrored into the simulation.`;
+      record('dispatched', detail, 'success');
+      return { ok: true, message: detail };
+    },
+
+    controlPumpMode: (pumpId, mode) => {
+      const capability: Capability = mode === 'running' ? 'pump.start' : mode === 'standby' ? 'pump.toggle-standby' : mode === 'maintenance' ? 'pump.stop' : 'pump.stop';
+      const action = mode === 'running' ? 'pump.start' : mode === 'standby' ? 'pump.toggle-standby' : mode === 'maintenance' ? 'pump.maintenance' : 'pump.stop';
+      return get().controlDevice({ target: pumpId, action, payload: { pumpId, mode }, capability, apply: () => get().setPumpMode(pumpId, mode) });
+    },
+
+    controlFeederStatus: (feederId, status) => {
+      const capability: Capability = status === 'energised' ? 'asset.restore' : 'asset.fail';
+      const action = status === 'energised' ? 'feeder.restore' : status === 'failed' ? 'feeder.fail' : `feeder.${status}`;
+      return get().controlDevice({ target: feederId, action, payload: { feederId, status }, capability, apply: () => get().setFeederStatus(feederId, status) });
+    },
+
+    controlSourceDevice: (target, action, patch) =>
+      get().controlDevice({ target, action, payload: { engineering: patch.engineering ?? {} }, capability: 'scenario.execute', apply: () => get().applyEngineeringOverrides(patch) }),
 
     // ------------------------------------------------------------------- ui
     setRole: (role) => {

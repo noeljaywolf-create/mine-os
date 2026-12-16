@@ -35,7 +35,7 @@ export function Dewatering() {
   const forecasts = useForecasts();
   const clock = useSimClock();
   const assumptions = useAssumptions();
-  const setPumpMode = useStore((s) => s.setPumpMode);
+  const controlPumpMode = useStore((s) => s.controlPumpMode);
   const selectAsset = useStore((s) => s.selectAsset);
   const selectedSump = useStore((s) => s.selection.sumpId);
   const [sumpId, setSumpId] = useState(selectedSump ?? mine.sumps[0]?.id ?? '');
@@ -251,7 +251,7 @@ export function Dewatering() {
                           size="xs"
                           variant="ghost"
                           title="Start pump"
-                          onClick={() => setPumpMode(pump.id, 'running')}
+                          onClick={() => { void controlPumpMode(pump.id, 'running'); }}
                           disabled={pumpState.mode === 'running'}
                         >
                           <PlayCircle size={11} />
@@ -260,7 +260,7 @@ export function Dewatering() {
                           size="xs"
                           variant="ghost"
                           title="Set standby"
-                          onClick={() => setPumpMode(pump.id, 'standby')}
+                          onClick={() => { void controlPumpMode(pump.id, 'standby'); }}
                           disabled={pumpState.mode === 'standby' || !pumpState.powered}
                         >
                           <PauseCircle size={11} />
@@ -269,7 +269,7 @@ export function Dewatering() {
                           size="xs"
                           variant="ghost"
                           title="Stop pump"
-                          onClick={() => setPumpMode(pump.id, 'stopped' as PumpMode)}
+                          onClick={() => { void controlPumpMode(pump.id, 'stopped' as PumpMode); }}
                           disabled={pumpState.mode === 'stopped'}
                         >
                           <PauseCircle size={11} />

@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
- * Simple read-only HTTP gateway for MINE OS (easy on-site integration).
- * Exposes: GET /health, GET /catalog, GET /samples/latest  (+ CORS)
+ * Simple HTTP gateway for MINE OS (easy on-site integration).
+ * Exposes: GET /health, GET /catalog, GET /samples/latest (read-only ingestion)
+ * and POST /control (read & control command endpoint — template records and
+ * acknowledges commands only; it does not drive plant. See
+ * docs/operations/CONTROL-MODES.md.)
  *
  * Usage:
  *   node scripts/simple-gateway.mjs [port] [configPath]
@@ -79,7 +82,7 @@ function send(res, code, body) {
   res.writeHead(code, {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET,OPTIONS',
+    'access-control-allow-methods': 'GET,POST,OPTIONS',
     'access-control-allow-headers': 'content-type,authorization',
     'cache-control': 'no-store',
   });
@@ -101,7 +104,32 @@ const server = http.createServer((req, res) => {
       if (ids.length) samples = samples.filter(s => ids.includes(s.sensorId) || ids.includes(s.sourceTag));
       return send(res, 200, { samples, time: Date.now() });
     }
-    return send(res, 404, { error: 'not found', endpoints: ['/health','/catalog','/samples/latest'] });
+    if (req.method === 'POST' && url.pathname === '/control') {
+      // Read & control contract (see docs/operations/CONTROL-MODES.md).
+      // This TEMPLATE gateway only records the command and acknowledges it —
+      // it does not drive plant. A commissioned site gateway maps
+      // target+action to PLC/Modbus/OPC UA points, proves interlocks and
+      // feedback, and returns accepted:false (HTTP 200) or a non-2xx status
+      // for anything it refuses. MINE OS mirrors state locally only on ack.
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        let body = {};
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { /* malformed body treated as empty */ }
+        const commandId = typeof body.commandId === 'string' && body.commandId ? body.commandId : null;
+        console.log(`[control] ${commandId ?? '(no commandId)'} ${body.action ?? '?'} -> ${body.target ?? '?'} by ${body.actor ?? '?'} (${body.role ?? '?'})`);
+        send(res, 200, {
+          accepted: true,
+          commandId,
+          target: body.target ?? null,
+          action: body.action ?? null,
+          receivedAtMs: Date.now(),
+          note: 'template gateway: command recorded only, no plant actuated. Replace with the commissioned site gateway for real control.',
+        });
+      });
+      return;
+    }
+    return send(res, 404, { error: 'not found', endpoints: ['/health','/catalog','/samples/latest','POST /control'] });
   } catch (e) {
     return send(res, 500, { error: String(e && e.message || e) });
   }
@@ -113,6 +141,6 @@ server.listen(port, '0.0.0.0', () => {
   console.log(`Config: ${fs.existsSync(configPath) ? configPath : '(defaults - generator template)'}`);
   console.log(`Samples file: ${fs.existsSync(samplesPath) ? samplesPath : '(none - using config values/defaults)'}`);
   console.log(`Sensors: ${sensors.length}`);
-  console.log('Endpoints: GET /health  /catalog  /samples/latest');
+  console.log('Endpoints: GET /health  /catalog  /samples/latest   POST /control (template: records + acknowledges only)');
   console.log('In MINE OS: Telemetry & Integrations -> Quick Connect -> paste this URL -> Test connection -> Connect');
 });

@@ -31,7 +31,10 @@ export function Energy() {
   const derived = useDerived();
   const forecasts = useForecasts();
   const run = useRun();
-  const setFeederStatus = useMineStore((s) => s.setFeederStatus);
+  const controlFeederStatus = useMineStore((s) => s.controlFeederStatus);
+  const controlSourceDevice = useMineStore((s) => s.controlSourceDevice);
+  const controlAccess = useMineStore((s) => s.controlAccess);
+  const deviceSuffix = controlAccess === 'read-control' ? ' via gateway' : ' (simulated)';
   const selectAsset = useMineStore((s) => s.selectAsset);
   const scenario = useActiveScenario();
   const world = useDisplayWorld();
@@ -93,8 +96,8 @@ export function Energy() {
     if (r.ok) setShedSelected([]);
   };
   const eng = world.scenarioSnapshot?.engineering ?? scenario.overrides.engineering ?? {};
-  const applyDevice = (patch: Parameters<typeof applyOverrides>[0]['engineering']) => {
-    const r = applyOverrides({ engineering: patch });
+  const applyDevice = async (target: string, action: string, patch: Parameters<typeof applyOverrides>[0]['engineering']) => {
+    const r = await controlSourceDevice(target, action, { engineering: patch });
     setDeviceMsg(r.message);
   };
   const criticalEta = mine.sumps
@@ -223,7 +226,7 @@ export function Energy() {
       </Panel>
 
       <Panel className="mt-2">
-        <PanelTitle right={<Badge tone={pilot.gatewayUrl ? 'green' : 'neutral'} dot>{pilot.gatewayUrl ? 'gateway configured' : 'simulation only'}</Badge>}>Connected power sources &amp; control</PanelTitle>
+        <PanelTitle right={<Badge tone={controlAccess === 'read-control' ? 'amber' : pilot.gatewayUrl ? 'green' : 'neutral'} dot>{controlAccess === 'read-control' ? 'read & control · gateway dispatch' : pilot.gatewayUrl ? 'gateway configured · read-only mode' : 'simulation only'}</Badge>}>Connected power sources &amp; control</PanelTitle>
         <div className="grid gap-2 p-3 md:grid-cols-2">
           <div className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-3 py-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -232,7 +235,7 @@ export function Energy() {
               <span className="ml-auto font-mono text-[10px] text-ink-400">{supply?.utilityCapacityKw != null ? `${supply.utilityCapacityKw} kW source budget` : 'capacity not configured'}</span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <Button size="xs" variant="outline" onClick={() => applyDevice({ utilityAvailable: eng.utilityAvailable !== false })}>{eng.utilityAvailable === false ? 'Restore utility (simulated)' : 'Trip utility (simulated)'}</Button>
+              <Button size="xs" variant="outline" onClick={() => { void applyDevice('utility-supply', eng.utilityAvailable === false ? 'utility.restore' : 'utility.trip', { utilityAvailable: eng.utilityAvailable !== false }); }}>{eng.utilityAvailable === false ? `Restore utility${deviceSuffix}` : `Trip utility${deviceSuffix}`}</Button>
             </div>
           </div>
           <div className="rounded-[2px] border border-[color:var(--hairline)] bg-ink-900 px-3 py-2.5">
@@ -246,8 +249,8 @@ export function Energy() {
               Switching approved: {eng.switchingApproved ? 'yes (scenario prerequisite set)' : 'no — backup cannot supply a failed feeder until an independent path is approved in the scenario'}
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <Button size="xs" variant="outline" onClick={() => applyDevice(eng.backupConnected ? { backupConnected: false, switchingApproved: false } : { backupConnected: true, switchingApproved: true })}>{eng.backupConnected ? 'Disconnect backup (simulated)' : 'Connect backup + approve switching (simulated)'}</Button>
-              <Button size="xs" variant="outline" onClick={() => applyDevice({ generatorAvailable: eng.generatorAvailable === false })}>{eng.generatorAvailable === false ? 'Return generator (simulated)' : 'Make generator unavailable (simulated)'}</Button>
+              <Button size="xs" variant="outline" onClick={() => { void applyDevice('backup-generator', eng.backupConnected ? 'generator.disconnect' : 'generator.connect', eng.backupConnected ? { backupConnected: false, switchingApproved: false } : { backupConnected: true, switchingApproved: true }); }}>{eng.backupConnected ? `Disconnect backup${deviceSuffix}` : `Connect backup + approve switching${deviceSuffix}`}</Button>
+              <Button size="xs" variant="outline" onClick={() => { void applyDevice('backup-generator', eng.generatorAvailable === false ? 'generator.available' : 'generator.unavailable', { generatorAvailable: eng.generatorAvailable === false }); }}>{eng.generatorAvailable === false ? `Return generator${deviceSuffix}` : `Make generator unavailable${deviceSuffix}`}</Button>
             </div>
           </div>
           {supply?.battery && (
@@ -277,7 +280,7 @@ export function Energy() {
                 {' '}— replace with BMS telemetry/limits for real operation.
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                <Button size="xs" variant="outline" onClick={() => applyDevice({ batteryConnected: eng.batteryConnected === false })}>{eng.batteryConnected === false ? 'Connect battery (simulated)' : 'Disconnect battery (simulated)'}</Button>
+                <Button size="xs" variant="outline" onClick={() => { void applyDevice('battery-inverter', eng.batteryConnected === false ? 'battery.connect' : 'battery.disconnect', { batteryConnected: eng.batteryConnected === false }); }}>{eng.batteryConnected === false ? `Connect battery${deviceSuffix}` : `Disconnect battery${deviceSuffix}`}</Button>
               </div>
             </div>
           )}
@@ -285,9 +288,11 @@ export function Energy() {
         <div className="border-t border-[color:var(--hairline)] px-3 py-2">
           <p className="text-[11px] leading-relaxed text-ink-400">
             Control readiness:{' '}
-            {pilot.gatewayUrl
-              ? <>gateway <span className="font-mono text-ink-200">{pilot.gatewayUrl}</span> is configured — real dispatch runs through Governance in Operational mode with approvals; the buttons above act on this simulation scenario only.</>
-              : <>no gateway is configured — these buttons control the simulation scenario only. Real generator/inverter/feeder control requires a commissioned read/write gateway, Operational mode, and safety approvals (see Governance). Feeders are tripped/restored in the register below; pumps are started/stopped in DeepWater and Operations Desk.</>}
+            {controlAccess === 'read-control'
+              ? <>read &amp; control is enabled — the buttons above dispatch to <span className="font-mono text-ink-200">{pilot.gatewayUrl}</span> first and mirror into this scenario only on gateway acknowledgement (fail-closed on rejection/outage). Switch back to read-only in Governance to return to simulation-only control.</>
+              : pilot.gatewayUrl
+              ? <>gateway <span className="font-mono text-ink-200">{pilot.gatewayUrl}</span> is configured but control access is <strong>read-only</strong> — the buttons above act on this simulation scenario only and send nothing. Enable read &amp; control in Governance (requires Operational mode + gateway + scenario.execute) for real dispatch.</>
+              : <>no gateway is configured — these buttons control the simulation scenario only. Real generator/inverter/feeder control requires a commissioned read/write gateway, Operational mode, read &amp; control access, and safety approvals (see Governance). Feeders are tripped/restored in the register below; pumps are started/stopped in DeepWater.</>}
           </p>
           {deviceMsg && <p role="status" className="mt-1 text-[11px] text-signal-cyanBright">{deviceMsg}</p>}
         </div>
@@ -390,10 +395,10 @@ export function Energy() {
                 <div className="mt-1 flex items-center gap-1">
                   <span className="truncate text-[9px] text-ink-500">{state?.statusReason}</span>
                   <div className="ml-auto flex gap-1">
-                    <Button size="xs" variant="ghost" onClick={() => setFeederStatus(feeder.id, 'energised')} disabled={state?.status === 'energised'}>
+                    <Button size="xs" variant="ghost" onClick={() => { void controlFeederStatus(feeder.id, 'energised'); }} disabled={state?.status === 'energised'}>
                       restore
                     </Button>
-                    <Button size="xs" variant="ghost" onClick={() => setFeederStatus(feeder.id, 'failed')} disabled={state?.status === 'failed'}>
+                    <Button size="xs" variant="ghost" onClick={() => { void controlFeederStatus(feeder.id, 'failed'); }} disabled={state?.status === 'failed'}>
                       trip
                     </Button>
                   </div>
