@@ -79,6 +79,24 @@ export interface SiteSummary {
   name: string;
 }
 
+export interface WorkflowStartPayload {
+  investigationId: string;
+  siteId: string;
+  title: string;
+  trigger: Record<string, unknown>;
+  snapshotId: string | null;
+  agentIds: string[];
+  actor: string;
+}
+
+export interface WorkflowOutboxClaim {
+  investigationId: string;
+  siteId: string;
+  payload: WorkflowStartPayload;
+  /** Attempt number of this claim (1-based, incremented at claim time). */
+  attempts: number;
+}
+
 export interface InvestigationRepository {
   readonly kind: 'memory' | 'postgres';
   ping(): Promise<boolean>;
@@ -90,6 +108,13 @@ export interface InvestigationRepository {
    * included with name = id so selectors work before first provisioning.
    */
   listSites(accessibleSiteIds: string[] | null): Promise<SiteSummary[]>;
+  /** Idempotent outbox enqueue for a workflow start (durable recovery record). */
+  enqueueWorkflowStart(payload: WorkflowStartPayload): Promise<void>;
+  /** Lease-style claim of due pending rows. Claimed rows are invisible to other claimants until the lease expires. */
+  claimWorkflowStarts(limit: number, leaseMs: number, nowMs: number): Promise<WorkflowOutboxClaim[]>;
+  markWorkflowStarted(investigationId: string, workflowId: string): Promise<void>;
+  /** Record a failed attempt; returns 'dead' when attempts are exhausted. */
+  markWorkflowAttemptFailed(investigationId: string, error: string, retryDelayMs: number, maxAttempts: number, nowMs: number): Promise<'pending' | 'dead'>;
   create(input: CreateInvestigationInput): Promise<Investigation>;
   /**
    * Atomic create-or-replay keyed by (actorId, idempotencyKey).
@@ -122,6 +147,7 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
   private investigations = new Map<string, Investigation>();
   private auditEntries: AuditEntry[] = [];
   private idempotency = new Map<string, IdempotencyRecord>();
+  private outbox = new Map<string, { payload: WorkflowStartPayload; status: 'pending' | 'started' | 'dead'; attempts: number; leaseUntilMs: number | null; nextAttemptAtMs: number; createdAtMs: number }>();
 
   async ping(): Promise<boolean> { return true; }
   async close(): Promise<void> { /* nothing to release */ }
@@ -137,6 +163,41 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
     return accessibleSiteIds
       .map((id) => known.get(id) ?? { id, name: id })
       .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async enqueueWorkflowStart(payload: WorkflowStartPayload): Promise<void> {
+    if (!this.outbox.has(payload.investigationId)) {
+      this.outbox.set(payload.investigationId, { payload, status: 'pending', attempts: 0, leaseUntilMs: null, nextAttemptAtMs: 0, createdAtMs: Date.now() });
+    }
+  }
+
+  async claimWorkflowStarts(limit: number, leaseMs: number, nowMs: number): Promise<WorkflowOutboxClaim[]> {
+    const due = [...this.outbox.entries()]
+      .filter(([, e]) => e.status === 'pending' && e.nextAttemptAtMs <= nowMs && (e.leaseUntilMs == null || e.leaseUntilMs <= nowMs))
+      .sort((a, b) => a[1].createdAtMs - b[1].createdAtMs)
+      .slice(0, limit);
+    return due.map(([investigationId, entry]) => {
+      entry.attempts += 1;
+      entry.leaseUntilMs = nowMs + leaseMs;
+      return { investigationId, siteId: entry.payload.siteId, payload: entry.payload, attempts: entry.attempts };
+    });
+  }
+
+  async markWorkflowStarted(investigationId: string): Promise<void> {
+    const entry = this.outbox.get(investigationId);
+    if (entry) { entry.status = 'started'; entry.leaseUntilMs = null; }
+  }
+
+  async markWorkflowAttemptFailed(investigationId: string, _error: string, retryDelayMs: number, maxAttempts: number, nowMs: number): Promise<'pending' | 'dead'> {
+    const entry = this.outbox.get(investigationId);
+    if (!entry) return 'dead';
+    entry.leaseUntilMs = null;
+    if (entry.attempts >= maxAttempts) {
+      entry.status = 'dead';
+      return 'dead';
+    }
+    entry.nextAttemptAtMs = nowMs + retryDelayMs;
+    return 'pending';
   }
 
   async create(input: CreateInvestigationInput): Promise<Investigation> {

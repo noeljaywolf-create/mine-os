@@ -6,6 +6,7 @@ import { InMemoryRateLimiter, PostgresRateLimiter, type RateLimiter } from './ra
 import { InMemoryInvestigationRepository, type InvestigationRepository } from './store.js';
 import { PostgresInvestigationRepository } from './store.postgres.js';
 import { TemporalInvestigationStarter } from './temporal.js';
+import { WorkflowRelay } from './workflowRelay.js';
 
 const production = process.env['NODE_ENV'] === 'production';
 const apiKeys = parseApiKeysEnv(process.env['MINEOS_API_KEYS_JSON']);
@@ -54,9 +55,11 @@ const corsOrigins = (process.env['CORS_ORIGINS'] ?? '')
   .filter(Boolean);
 const rateLimitPerMin = Number(process.env['RATE_LIMIT_PER_MIN'] ?? 120);
 const temporal = TemporalInvestigationStarter.fromEnv();
-if (temporal) console.log('Temporal workflow starter configured (investigations will start workflows best-effort).');
+if (temporal) console.log('Temporal workflow starter configured (starts are durably enqueued and relayed with retries).');
+const workflowRelay = temporal ? new WorkflowRelay(repository, temporal) : null;
 
-const app = buildApp({ apiKeys, oidc: oidc ?? undefined, production, corsOrigins, rateLimitPerMin, repository, rateLimiter, temporal, logger: true });
+const app = buildApp({ apiKeys, oidc: oidc ?? undefined, production, corsOrigins, rateLimitPerMin, repository, rateLimiter, temporal, onWorkflowEnqueued: workflowRelay ? () => workflowRelay.kick() : undefined, logger: true });
+workflowRelay?.start();
 
 const port = Number(process.env['PORT'] ?? 8787);
 const host = process.env['HOST'] ?? '0.0.0.0';
@@ -66,6 +69,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    workflowRelay?.stop();
     app.close()
       .then(async () => {
         await repository.close().catch(() => undefined);

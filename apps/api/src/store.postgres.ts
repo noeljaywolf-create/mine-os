@@ -10,6 +10,8 @@ import {
   type Investigation,
   type InvestigationRepository,
   type InvestigationStatus,
+  type WorkflowOutboxClaim,
+  type WorkflowStartPayload,
 } from './store.js';
 
 /**
@@ -89,6 +91,48 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
       if (!byId.has(id)) byId.set(id, { id, name: id });
     }
     return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async enqueueWorkflowStart(payload: WorkflowStartPayload): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO workflow_outbox (investigation_id, site_id, payload) VALUES ($1, $2, $3::jsonb)
+       ON CONFLICT (investigation_id) DO NOTHING`,
+      [payload.investigationId, payload.siteId, JSON.stringify(payload)],
+    );
+  }
+
+  async claimWorkflowStarts(limit: number, leaseMs: number, nowMs: number): Promise<WorkflowOutboxClaim[]> {
+    const res = await this.pool.query<{ investigation_id: string; site_id: string; payload: WorkflowStartPayload; attempts: number }>(
+      `UPDATE workflow_outbox SET attempts = attempts + 1, lease_until = $2::timestamptz, updated_at = now()
+       WHERE investigation_id IN (
+         SELECT investigation_id FROM workflow_outbox
+         WHERE status = 'pending' AND next_attempt_at <= $3::timestamptz
+           AND (lease_until IS NULL OR lease_until <= $3::timestamptz)
+         ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED
+       )
+       RETURNING investigation_id, site_id, payload, attempts`,
+      [limit, new Date(nowMs + leaseMs), new Date(nowMs)],
+    );
+    return res.rows.map((r) => ({ investigationId: r.investigation_id, siteId: r.site_id, payload: r.payload, attempts: Number(r.attempts) }));
+  }
+
+  async markWorkflowStarted(investigationId: string, workflowId: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE workflow_outbox SET status = 'started', workflow_id = $2, lease_until = NULL, updated_at = now() WHERE investigation_id = $1`,
+      [investigationId, workflowId],
+    );
+  }
+
+  async markWorkflowAttemptFailed(investigationId: string, error: string, retryDelayMs: number, maxAttempts: number, nowMs: number): Promise<'pending' | 'dead'> {
+    const res = await this.pool.query<{ status: string; attempts: number }>(
+      `UPDATE workflow_outbox
+       SET status = CASE WHEN attempts >= $4 THEN 'dead' ELSE 'pending' END,
+           last_error = $2, lease_until = NULL,
+           next_attempt_at = $3::timestamptz, updated_at = now()
+       WHERE investigation_id = $1 RETURNING status, attempts`,
+      [investigationId, error.slice(0, 1000), new Date(nowMs + retryDelayMs), maxAttempts],
+    );
+    return res.rows[0]?.status === 'dead' ? 'dead' : 'pending';
   }
 
   async create(input: CreateInvestigationInput): Promise<Investigation> {

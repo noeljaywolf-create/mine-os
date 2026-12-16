@@ -32,6 +32,8 @@ export interface BuildAppOptions {
   oidc?: OidcVerifier;
   /** Optional Temporal starter; when absent investigations stay 'created'. */
   temporal?: InvestigationWorkflowStarter | null;
+  /** Invoked after a workflow start is durably enqueued (wire to the relay's kick). */
+  onWorkflowEnqueued?: () => void;
   logger?: boolean;
 }
 
@@ -256,17 +258,14 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   const maybeStartWorkflow = async (req: FastifyRequest, created: { id: string; siteId: string; title: string; trigger: Record<string, unknown>; snapshotId: string | null; agentIds: string[] }) => {
     if (!temporal) return;
-    try {
-      const started = await temporal.startInvestigation({
-        investigationId: created.id, siteId: created.siteId, title: created.title,
-        trigger: created.trigger, snapshotId: created.snapshotId, agentIds: created.agentIds,
-        actor: req.actor?.id ?? 'anonymous',
-      });
-      await audit(req, 'investigation.workflow_started', started.workflowId, created.siteId);
-    } catch (err) {
-      req.log.error(err);
-      await audit(req, 'investigation.workflow_start_failed', 'temporal-unavailable', created.siteId);
-    }
+    // Durable enqueue (survives crashes/Temporal outages); the relay performs
+    // the actual at-least-once start. Never started inline from the request.
+    await repo.enqueueWorkflowStart({
+      investigationId: created.id, siteId: created.siteId, title: created.title,
+      trigger: created.trigger, snapshotId: created.snapshotId, agentIds: created.agentIds,
+      actor: req.actor?.id ?? 'anonymous',
+    });
+    opts.onWorkflowEnqueued?.();
   };
 
   app.post('/investigations', { preHandler: guard }, async (req, reply) => {

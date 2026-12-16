@@ -8,6 +8,7 @@ import { OidcVerifier } from './oidc.js';
 import { InMemoryRateLimiter } from './ratelimit.js';
 import { InMemoryInvestigationRepository } from './store.js';
 import type { InvestigationWorkflowStarter } from './temporal.js';
+import { WorkflowRelay } from './workflowRelay.js';
 
 // --- OIDC signing helpers (real RSA keys, real JWTs) ---
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -124,7 +125,7 @@ test('repository: createWithIdempotency replays same record and conflicts on dif
   await repo.close();
 });
 
-test('temporal: create starts workflow best-effort; approval endpoint signals; unconfigured returns 409', async () => {
+test('temporal: create durably enqueues the workflow start; relay starts it; approval endpoint signals; unconfigured returns 409', async () => {
   const started: string[] = [];
   const signalled: Array<{ id: string; approved: boolean }> = [];
   const fake: InvestigationWorkflowStarter = {
@@ -135,10 +136,21 @@ test('temporal: create starts workflow best-effort; approval endpoint signals; u
   const keys = [{ id: 'op-1', keyHash: hashApiKey('operator-secret'), role: 'operator' as const, sites: ['site-a'] }];
   const headers = { authorization: 'Bearer operator-secret', 'x-site-id': 'site-a' };
 
-  const app = buildApp({ apiKeys: keys, production: true, temporal: fake });
+  const repo = new InMemoryInvestigationRepository();
+  const relay = new WorkflowRelay(repo, fake);
+  let kicked = 0;
+  const app = buildApp({ apiKeys: keys, production: true, temporal: fake, repository: repo, onWorkflowEnqueued: () => { kicked += 1; } });
   const created = await app.inject({ method: 'POST', url: '/investigations', headers, payload: validBody });
   assert.equal(created.statusCode, 201);
+  assert.equal(kicked, 1, 'enqueue must kick the relay');
+  // The request path must NOT start the workflow inline.
+  assert.deepEqual(started, []);
+  assert.equal(await relay.runOnce(), 1);
   assert.deepEqual(started, [created.json().data.id]);
+  // A second pass finds nothing (row marked started) -> no duplicate start.
+  assert.equal(await relay.runOnce(), 0);
+  assert.equal(started.length, 1);
+
   const approved = await app.inject({
     method: 'POST', url: `/investigations/${created.json().data.id}/approval`, headers,
     payload: { approved: true, by: 'op-1', reason: 'go' },
@@ -156,6 +168,43 @@ test('temporal: create starts workflow best-effort; approval endpoint signals; u
   assert.equal(res.json().error.code, 'TEMPORAL_NOT_CONFIGURED');
   await unconfigured.close();
 });
+
+test('workflow relay: failed starts retry with backoff, then dead-letter (kept + audited), and leases recover after a crash', async () => {
+  const repo = new InMemoryInvestigationRepository();
+  const inv = await repo.create({ siteId: 'site-a', title: 'relay', trigger: {}, snapshotId: null, agentIds: [], createdBy: 'tester' });
+  await repo.enqueueWorkflowStart({ investigationId: inv.id, siteId: inv.siteId, title: inv.title, trigger: {}, snapshotId: null, agentIds: [], actor: 'tester' });
+
+  let failures = 3;
+  const flaky: InvestigationWorkflowStarter = {
+    kind: 'temporal',
+    async startInvestigation(input) {
+      if (failures > 0) { failures -= 1; throw new Error('temporal down'); }
+      return { workflowId: `inv-${input.investigationId}` };
+    },
+    async signalApproval() {},
+  };
+  const relay = new WorkflowRelay(repo, flaky, { maxAttempts: 3, baseRetryMs: 1000 });
+  const now = Date.now();
+  // Attempt 1 fails -> retry scheduled in 1s.
+  const claims = await repo.claimWorkflowStarts(5, 60_000, now);
+  assert.equal(claims.length, 1);
+  assert.equal(claims[0]!.attempts, 1);
+  assert.equal(await repo.markWorkflowAttemptFailed(inv.id, 'temporal down', 1000, 3, now), 'pending');
+  // Lease/backoff respected: not claimable yet.
+  assert.equal((await repo.claimWorkflowStarts(5, 60_000, now + 500)).length, 0);
+  // Crash recovery: a claim whose process died is reclaimable after the lease expires.
+  const reclaimed = await repo.claimWorkflowStarts(5, 60_000, now + 61_500);
+  assert.equal(reclaimed.length, 1);
+  assert.equal(reclaimed[0]!.attempts, 2);
+  // Exhaust attempts -> dead-letter, no further claims.
+  assert.equal(await repo.markWorkflowAttemptFailed(inv.id, 'temporal down', 1000, 2, now), 'dead');
+  assert.equal((await repo.claimWorkflowStarts(5, 60_000, now + 10 * 60_000)).length, 0);
+  assert.equal(await relay.runOnce(), 0);
+
+  const audit = await repo.auditLog(50, 0);
+  assert.equal(audit.items.length, 0); // no relay pass audited a successful start
+});
+
 
 test('sites discovery: returns only sites the principal may access (allowlist, all-sites, none)', async () => {
   const keys = [

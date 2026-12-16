@@ -79,6 +79,28 @@ CREATE TABLE IF NOT EXISTS rate_windows (
   count        INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0)
 );
 
+-- Durable outbox for Temporal workflow starts. The investigation row and its
+-- outbox entry are the recovery record: a relay claims pending rows with a
+-- lease (FOR UPDATE SKIP LOCKED), starts the workflow at-least-once under the
+-- deterministic workflow id, and marks rows started/dead. Dead rows are kept
+-- for operator inspection (never silently dropped).
+CREATE TABLE IF NOT EXISTS workflow_outbox (
+  investigation_id UUID PRIMARY KEY REFERENCES investigations(id),
+  site_id         TEXT NOT NULL,
+  payload         JSONB NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending', 'started', 'dead')),
+  attempts        INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  workflow_id     TEXT,
+  last_error      TEXT,
+  lease_until     TIMESTAMPTZ,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS workflow_outbox_pending_idx
+  ON workflow_outbox (next_attempt_at, created_at) WHERE status = 'pending';
+
 -- Retention: delete expired idempotency keys and stale rate_windows rows
 -- periodically; audit_log and investigations are retained per site
 -- records-retention policy (soft delete only).
