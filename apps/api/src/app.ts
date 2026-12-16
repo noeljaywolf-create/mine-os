@@ -53,6 +53,26 @@ const transitionSchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
 }).strict();
 
+const DEVICE_KINDS = ['pump', 'generator', 'feeder', 'inverter', 'valve', 'sensor', 'meter', 'gateway', 'other'] as const;
+
+const deviceSchema = z.object({
+  name: z.string().min(1).max(200),
+  kind: z.enum(DEVICE_KINDS),
+  externalKey: z.string().min(1).max(200).optional(),
+}).strict();
+
+const telemetrySchema = z.object({
+  gatewayId: z.string().min(1).max(200).optional(),
+  samples: z.array(z.object({
+    deviceId: z.string().uuid(),
+    metric: z.string().min(1).max(120),
+    value: z.number().finite(),
+    unit: z.string().max(40).optional(),
+    quality: z.number().min(0).max(1).optional(),
+    observedAtMs: z.number().int().positive(),
+  }).strict()).min(1).max(500),
+}).strict();
+
 const approvalSchema = z.object({
   approved: z.boolean(),
   by: z.string().min(1).max(200).optional(),
@@ -372,6 +392,68 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     const deleted = await repo.softDelete(id);
     await audit(req, 'investigation.delete', 'soft-deleted', siteId);
     return reply.code(200).send({ data: deleted, requestId: req.id });
+  });
+
+  // ------------------------------------------------- industrial integration
+  app.post('/devices', { preHandler: guard }, async (req, reply) => {
+    if (!requireRole(req, reply, 'operator')) return;
+    const siteId = siteScope(req, reply);
+    if (!siteId) return;
+    const parsed = deviceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return fail(reply, 400, 'VALIDATION_FAILED', 'Request body failed validation', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+    }
+    const device = await repo.registerDevice({ siteId, name: parsed.data.name, kind: parsed.data.kind, externalKey: parsed.data.externalKey ?? null });
+    await audit(req, 'device.register', device.id, siteId);
+    return reply.code(201).send({ data: device, requestId: req.id });
+  });
+
+  app.get('/devices', { preHandler: guard }, async (req, reply) => {
+    if (!requireRole(req, reply, 'viewer')) return;
+    const siteId = siteScope(req, reply);
+    if (!siteId) return;
+    const devices = await repo.listDevices(siteId);
+    return reply.code(200).send({ data: devices, total: devices.length, requestId: req.id });
+  });
+
+  app.post('/telemetry', { preHandler: guard }, async (req, reply) => {
+    if (!requireRole(req, reply, 'operator')) return;
+    const siteId = siteScope(req, reply);
+    if (!siteId) return;
+    const parsed = telemetrySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return fail(reply, 400, 'VALIDATION_FAILED', 'Request body failed validation', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+    }
+    const maxFutureMs = Date.now() + 5 * 60_000;
+    const future = parsed.data.samples.filter((s) => s.observedAtMs > maxFutureMs);
+    if (future.length > 0) {
+      return fail(reply, 400, 'TIMESTAMP_IN_FUTURE', `${future.length} sample(s) have observedAtMs more than 5 minutes in the future (clock skew?)`, future.map((s) => ({ deviceId: s.deviceId, observedAtMs: s.observedAtMs })));
+    }
+    const result = await repo.ingestTelemetry(siteId, parsed.data.samples);
+    await audit(req, 'telemetry.ingest', `accepted=${result.accepted} duplicates=${result.duplicates} rejected=${result.rejected.length}`, siteId);
+    // 422 when nothing was stored because devices are unknown/misassigned.
+    const status = result.accepted === 0 && result.rejected.length > 0 ? 422 : 200;
+    return reply.code(status).send({ data: result, gatewayId: parsed.data.gatewayId ?? null, requestId: req.id });
+  });
+
+  app.get('/telemetry', { preHandler: guard }, async (req, reply) => {
+    if (!requireRole(req, reply, 'viewer')) return;
+    const siteId = siteScope(req, reply);
+    if (!siteId) return;
+    const pagination = parsePagination(req, reply);
+    if (!pagination) return;
+    const q = req.query as Record<string, string | undefined>;
+    const deviceId = q['deviceId'];
+    if (deviceId !== undefined && !z.string().uuid().safeParse(deviceId).success) {
+      return fail(reply, 400, 'VALIDATION_FAILED', 'deviceId must be a UUID');
+    }
+    const sinceRaw = q['sinceMs'];
+    const sinceMs = sinceRaw === undefined ? undefined : Number(sinceRaw);
+    if (sinceMs !== undefined && (!Number.isFinite(sinceMs) || sinceMs < 0)) {
+      return fail(reply, 400, 'VALIDATION_FAILED', 'sinceMs must be a non-negative number');
+    }
+    const items = await repo.queryTelemetry(siteId, { deviceId, sinceMs, limit: pagination.limit });
+    return reply.code(200).send({ data: items, limit: pagination.limit, requestId: req.id });
   });
 
   app.get('/metrics', { preHandler: guard }, async (req, reply) => {

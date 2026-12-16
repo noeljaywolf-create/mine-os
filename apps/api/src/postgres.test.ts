@@ -24,7 +24,7 @@ test('postgres repository + rate limiter end-to-end (requires MINEOS_TEST_DATABA
   const schema = readFileSync(resolve(here, '../db/schema.sql'), 'utf8');
   try {
     await pool.query(schema);
-    await pool.query('TRUNCATE investigations, audit_log, idempotency_keys, rate_windows, sites CASCADE');
+    await pool.query('TRUNCATE investigations, audit_log, idempotency_keys, rate_windows, devices, telemetry_samples, sites CASCADE');
 
     const repo = new PostgresInvestigationRepository(pool);
     assert.equal(await repo.ping(), true);
@@ -63,6 +63,27 @@ test('postgres repository + rate limiter end-to-end (requires MINEOS_TEST_DATABA
     // Soft delete hides the record.
     await repo.softDelete(created.id);
     assert.equal(await repo.get(created.id), null);
+
+    // Device registry + telemetry (site isolation, duplicate protection, retention).
+    const device = await repo.registerDevice({ siteId: 'site-pg', name: 'PG pump', kind: 'pump', externalKey: 'pg-pump-1' });
+    const sameDevice = await repo.registerDevice({ siteId: 'site-pg', name: 'PG pump', kind: 'pump', externalKey: 'pg-pump-1' });
+    assert.equal(sameDevice.id, device.id);
+    const observed = Date.now() - 1000;
+    const ingest = await repo.ingestTelemetry('site-pg', [{ deviceId: device.id, metric: 'level_m', value: 3.2, observedAtMs: observed }]);
+    assert.deepEqual([ingest.accepted, ingest.duplicates], [1, 0]);
+    const dup = await repo.ingestTelemetry('site-pg', [{ deviceId: device.id, metric: 'level_m', value: 3.2, observedAtMs: observed }]);
+    assert.deepEqual([dup.accepted, dup.duplicates], [0, 1]);
+    const cross = await repo.ingestTelemetry('site-other', [{ deviceId: device.id, metric: 'level_m', value: 9, observedAtMs: observed + 1 }]);
+    assert.equal(cross.rejected.length, 1);
+    assert.equal(cross.accepted, 0);
+    const rows = await repo.queryTelemetry('site-pg', { deviceId: device.id, limit: 10 });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.value, 3.2);
+    assert.equal(await repo.queryTelemetry('site-other', { limit: 10 }).then((r) => r.length), 0);
+    assert.equal(await repo.sweepTelemetry(365), 0);
+    const devices = await repo.listDevices('site-pg');
+    assert.equal(devices.length, 1);
+    assert.ok(devices[0]!.lastSeenAtMs != null, 'last_seen_at updated on accepted ingest');
 
     // Shared-store rate limiting.
     const limiter = new PostgresRateLimiter(pool);

@@ -5,7 +5,12 @@ tsconfig.tsbuildinfo
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.log
+backups/
+.last-rollback
+deploy/monitoring/api-token
+deploy/tls/
 smoke.cjs
 live-smoke.cjs
 test-results/

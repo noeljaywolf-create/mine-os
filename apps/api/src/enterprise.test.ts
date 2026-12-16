@@ -206,6 +206,50 @@ test('workflow relay: failed starts retry with backoff, then dead-letter (kept +
 });
 
 
+test('device registry + telemetry ingestion: site isolation, duplicate protection, validation', async () => {
+  const keys = [{ id: 'op-1', keyHash: hashApiKey('operator-secret'), role: 'operator' as const, sites: ['site-a'] }];
+  const headers = { authorization: 'Bearer operator-secret', 'x-site-id': 'site-a' };
+  const app = buildApp({ apiKeys: keys, production: true });
+
+  const registered = await app.inject({ method: 'POST', url: '/devices', headers, payload: { name: 'North sump pump 1', kind: 'pump', externalKey: 'pmp-201' } });
+  assert.equal(registered.statusCode, 201, registered.body);
+  const device = registered.json().data;
+  const again = await app.inject({ method: 'POST', url: '/devices', headers, payload: { name: 'North sump pump 1', kind: 'pump', externalKey: 'pmp-201' } });
+  assert.equal(again.json().data.id, device.id, 'same external key must not create a duplicate device');
+
+  const observedAtMs = Date.now() - 1000;
+  const sample = { deviceId: device.id, metric: 'flow_m3h', value: 120.5, unit: 'm3/h', quality: 0.98, observedAtMs };
+  const first = await app.inject({ method: 'POST', url: '/telemetry', headers, payload: { gatewayId: 'gw-1', samples: [sample] } });
+  assert.equal(first.statusCode, 200, first.body);
+  assert.equal(first.json().data.accepted, 1);
+  // Re-delivery of the same reading is a duplicate, not a second row.
+  const replay = await app.inject({ method: 'POST', url: '/telemetry', headers, payload: { samples: [sample] } });
+  assert.equal(replay.json().data.accepted, 0);
+  assert.equal(replay.json().data.duplicates, 1);
+
+  // Unknown device: rejected and 422 when nothing stored.
+  const unknown = await app.inject({ method: 'POST', url: '/telemetry', headers, payload: { samples: [{ ...sample, deviceId: '00000000-0000-4000-8000-000000000000' }] } });
+  assert.equal(unknown.statusCode, 422);
+  assert.equal(unknown.json().data.rejected[0].reason, 'device not registered to this site');
+
+  // Future timestamps are refused (clock skew guard).
+  const future = await app.inject({ method: 'POST', url: '/telemetry', headers, payload: { samples: [{ ...sample, metric: 'x', observedAtMs: Date.now() + 3600_000 }] } });
+  assert.equal(future.statusCode, 400);
+  assert.equal(future.json().error.code, 'TIMESTAMP_IN_FUTURE');
+
+  const read = await app.inject({ method: 'GET', url: `/telemetry?deviceId=${device.id}&limit=10`, headers });
+  assert.equal(read.statusCode, 200);
+  assert.equal(read.json().data.length, 1);
+  assert.equal(read.json().data[0].value, 120.5);
+
+  // Cross-site: the same operator key cannot see or ingest into site-b.
+  const otherSite = await app.inject({ method: 'GET', url: '/devices', headers: { ...headers, 'x-site-id': 'site-b' } });
+  assert.equal(otherSite.statusCode, 403);
+  const devices = await app.inject({ method: 'GET', url: '/devices', headers });
+  assert.equal(devices.json().total, 1);
+  await app.close();
+});
+
 test('sites discovery: returns only sites the principal may access (allowlist, all-sites, none)', async () => {
   const keys = [
     { id: 'op-1', keyHash: hashApiKey('operator-secret'), role: 'operator' as const, sites: ['site-a'] },

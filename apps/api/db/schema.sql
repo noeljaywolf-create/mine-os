@@ -79,6 +79,41 @@ CREATE TABLE IF NOT EXISTS rate_windows (
   count        INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0)
 );
 
+-- Industrial device registry. Devices are registered per site and mapped to
+-- the site's equipment ids (external_key, e.g. the gateway tag prefix or asset
+-- id). last_seen_at is updated on every accepted telemetry batch, so "online"
+-- is a freshness question, never the last known status flag.
+CREATE TABLE IF NOT EXISTS devices (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  site_id      TEXT NOT NULL REFERENCES sites(id),
+  name         TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 200),
+  kind         TEXT NOT NULL CHECK (kind IN ('pump','generator','feeder','inverter','valve','sensor','meter','gateway','other')),
+  external_key TEXT,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ,
+  UNIQUE (site_id, external_key)
+);
+CREATE INDEX IF NOT EXISTS devices_site_idx ON devices (site_id);
+
+-- Historical telemetry. Duplicate protection: one row per (device, metric,
+-- observed_at) — re-delivery of the same reading is a no-op, counted as a
+-- duplicate. Retention is enforced by the retention job (src/retention.ts).
+CREATE TABLE IF NOT EXISTS telemetry_samples (
+  seq         BIGINT GENERATED ALWAYS AS IDENTITY,
+  site_id     TEXT NOT NULL,
+  device_id   UUID NOT NULL REFERENCES devices(id),
+  metric      TEXT NOT NULL,
+  value       DOUBLE PRECISION NOT NULL,
+  unit        TEXT,
+  quality     REAL,
+  observed_at TIMESTAMPTZ NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (seq),
+  UNIQUE (device_id, metric, observed_at)
+);
+CREATE INDEX IF NOT EXISTS telemetry_site_time_idx ON telemetry_samples (site_id, observed_at DESC);
+CREATE INDEX IF NOT EXISTS telemetry_device_time_idx ON telemetry_samples (device_id, observed_at DESC);
+
 -- Durable outbox for Temporal workflow starts. The investigation row and its
 -- outbox entry are the recovery record: a relay claims pending rows with a
 -- lease (FOR UPDATE SKIP LOCKED), starts the workflow at-least-once under the

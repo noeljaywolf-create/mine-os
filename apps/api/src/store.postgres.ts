@@ -9,7 +9,12 @@ import {
   type IdempotencyRecord,
   type Investigation,
   type InvestigationRepository,
+  type DeviceKind,
+  type DeviceRecord,
+  type IngestTelemetryResult,
   type InvestigationStatus,
+  type TelemetrySample,
+  type TelemetrySampleInput,
   type WorkflowOutboxClaim,
   type WorkflowStartPayload,
 } from './store.js';
@@ -91,6 +96,95 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
       if (!byId.has(id)) byId.set(id, { id, name: id });
     }
     return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async registerDevice(input: { siteId: string; name: string; kind: DeviceKind; externalKey?: string | null }): Promise<DeviceRecord> {
+    const client = await this.pool.connect();
+    try {
+      await ensureSite(client, input.siteId);
+      const res = await client.query<{ id: string; site_id: string; name: string; kind: DeviceKind; external_key: string | null; created_at: Date; last_seen_at: Date | null }>(
+        `INSERT INTO devices (site_id, name, kind, external_key) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (site_id, external_key) DO UPDATE SET name = devices.name
+         RETURNING id, site_id, name, kind, external_key, created_at, last_seen_at`,
+        [input.siteId, input.name, input.kind, input.externalKey ?? null],
+      );
+      const r = res.rows[0]!;
+      return { id: r.id, siteId: r.site_id, name: r.name, kind: r.kind, externalKey: r.external_key, createdAtMs: new Date(r.created_at).getTime(), lastSeenAtMs: r.last_seen_at ? new Date(r.last_seen_at).getTime() : null };
+    } finally {
+      client.release();
+    }
+  }
+
+  async listDevices(siteId: string): Promise<DeviceRecord[]> {
+    const res = await this.pool.query<{ id: string; site_id: string; name: string; kind: DeviceKind; external_key: string | null; created_at: Date; last_seen_at: Date | null }>(
+      'SELECT id, site_id, name, kind, external_key, created_at, last_seen_at FROM devices WHERE site_id = $1 ORDER BY name',
+      [siteId],
+    );
+    return res.rows.map((r) => ({ id: r.id, siteId: r.site_id, name: r.name, kind: r.kind, externalKey: r.external_key, createdAtMs: new Date(r.created_at).getTime(), lastSeenAtMs: r.last_seen_at ? new Date(r.last_seen_at).getTime() : null }));
+  }
+
+  async ingestTelemetry(siteId: string, samples: TelemetrySampleInput[]): Promise<IngestTelemetryResult> {
+    const result: IngestTelemetryResult = { accepted: 0, duplicates: 0, rejected: [] };
+    if (samples.length === 0) return result;
+    const client = await this.pool.connect();
+    try {
+      const ids = [...new Set(samples.map((s) => s.deviceId))];
+      const known = await client.query<{ id: string }>('SELECT id FROM devices WHERE site_id = $1 AND id = ANY($2)', [siteId, ids]);
+      const knownIds = new Set(known.rows.map((r) => r.id));
+      const valid = samples.filter((s) => {
+        if (knownIds.has(s.deviceId)) return true;
+        result.rejected.push({ deviceId: s.deviceId, reason: 'device not registered to this site' });
+        return false;
+      });
+      if (valid.length === 0) return result;
+      await client.query('BEGIN');
+      for (const s of valid) {
+        const inserted = await client.query(
+          `INSERT INTO telemetry_samples (site_id, device_id, metric, value, unit, quality, observed_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (device_id, metric, observed_at) DO NOTHING`,
+          [siteId, s.deviceId, s.metric, s.value, s.unit ?? null, s.quality ?? null, new Date(s.observedAtMs)],
+        );
+        if (inserted.rowCount === 1) result.accepted += 1;
+        else result.duplicates += 1;
+      }
+      await client.query(
+        'UPDATE devices SET last_seen_at = now() WHERE site_id = $1 AND id = ANY($2)',
+        [siteId, [...new Set(valid.map((s) => s.deviceId))]],
+      );
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async queryTelemetry(siteId: string, filter: { deviceId?: string; sinceMs?: number; limit: number }): Promise<TelemetrySample[]> {
+    const params: unknown[] = [siteId];
+    let where = 'site_id = $1';
+    if (filter.deviceId) { params.push(filter.deviceId); where += ` AND device_id = $${params.length}`; }
+    if (filter.sinceMs) { params.push(new Date(filter.sinceMs)); where += ` AND observed_at >= $${params.length}`; }
+    params.push(filter.limit);
+    const res = await this.pool.query<{ site_id: string; device_id: string; metric: string; value: number; unit: string | null; quality: number | null; observed_at: Date; received_at: Date }>(
+      `SELECT site_id, device_id, metric, value, unit, quality, observed_at, received_at FROM telemetry_samples
+       WHERE ${where} ORDER BY observed_at DESC LIMIT $${params.length}`,
+      params,
+    );
+    return res.rows.map((r) => ({
+      siteId: r.site_id, deviceId: r.device_id, metric: r.metric, value: Number(r.value),
+      ...(r.unit != null ? { unit: r.unit } : {}), ...(r.quality != null ? { quality: Number(r.quality) } : {}),
+      observedAtMs: new Date(r.observed_at).getTime(), receivedAtMs: new Date(r.received_at).getTime(),
+    }));
+  }
+
+  async sweepTelemetry(retentionDays: number): Promise<number> {
+    const res = await this.pool.query(
+      `DELETE FROM telemetry_samples WHERE observed_at < now() - ($1::int * interval '1 day')`,
+      [retentionDays],
+    );
+    return res.rowCount ?? 0;
   }
 
   async enqueueWorkflowStart(payload: WorkflowStartPayload): Promise<void> {

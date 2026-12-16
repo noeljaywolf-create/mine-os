@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:migrate": "tsx src/migrate.ts",
+    "db:retention": "tsx src/retention.ts",
     "test": "tsx --test src/api.test.ts src/enterprise.test.ts src/postgres.test.ts"
   },
   "dependencies": {

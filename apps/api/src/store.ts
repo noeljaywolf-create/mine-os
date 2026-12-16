@@ -79,6 +79,38 @@ export interface SiteSummary {
   name: string;
 }
 
+export type DeviceKind = 'pump' | 'generator' | 'feeder' | 'inverter' | 'valve' | 'sensor' | 'meter' | 'gateway' | 'other';
+
+export interface DeviceRecord {
+  id: string;
+  siteId: string;
+  name: string;
+  kind: DeviceKind;
+  externalKey: string | null;
+  createdAtMs: number;
+  lastSeenAtMs: number | null;
+}
+
+export interface TelemetrySampleInput {
+  deviceId: string;
+  metric: string;
+  value: number;
+  unit?: string;
+  quality?: number;
+  observedAtMs: number;
+}
+
+export interface TelemetrySample extends TelemetrySampleInput {
+  siteId: string;
+  receivedAtMs: number;
+}
+
+export interface IngestTelemetryResult {
+  accepted: number;
+  duplicates: number;
+  rejected: Array<{ deviceId: string; reason: string }>;
+}
+
 export interface WorkflowStartPayload {
   investigationId: string;
   siteId: string;
@@ -108,6 +140,19 @@ export interface InvestigationRepository {
    * included with name = id so selectors work before first provisioning.
    */
   listSites(accessibleSiteIds: string[] | null): Promise<SiteSummary[]>;
+  /** Register (or return, when externalKey already exists for the site) a device mapped to equipment. */
+  registerDevice(input: { siteId: string; name: string; kind: DeviceKind; externalKey?: string | null }): Promise<DeviceRecord>;
+  listDevices(siteId: string): Promise<DeviceRecord[]>;
+  /**
+   * Validate-and-store telemetry. Samples whose deviceId is not registered to
+   * this site are rejected (never stored under another tenant). Duplicates
+   * (same device/metric/observedAt) are counted, not stored twice. Updates
+   * last_seen_at for devices with at least one accepted sample.
+   */
+  ingestTelemetry(siteId: string, samples: TelemetrySampleInput[]): Promise<IngestTelemetryResult>;
+  queryTelemetry(siteId: string, filter: { deviceId?: string; sinceMs?: number; limit: number }): Promise<TelemetrySample[]>;
+  /** Delete telemetry older than retentionDays; returns deleted row count. */
+  sweepTelemetry(retentionDays: number): Promise<number>;
   /** Idempotent outbox enqueue for a workflow start (durable recovery record). */
   enqueueWorkflowStart(payload: WorkflowStartPayload): Promise<void>;
   /** Lease-style claim of due pending rows. Claimed rows are invisible to other claimants until the lease expires. */
@@ -148,6 +193,8 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
   private auditEntries: AuditEntry[] = [];
   private idempotency = new Map<string, IdempotencyRecord>();
   private outbox = new Map<string, { payload: WorkflowStartPayload; status: 'pending' | 'started' | 'dead'; attempts: number; leaseUntilMs: number | null; nextAttemptAtMs: number; createdAtMs: number }>();
+  private devices = new Map<string, DeviceRecord>();
+  private telemetry: TelemetrySample[] = [];
 
   async ping(): Promise<boolean> { return true; }
   async close(): Promise<void> { /* nothing to release */ }
@@ -163,6 +210,62 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
     return accessibleSiteIds
       .map((id) => known.get(id) ?? { id, name: id })
       .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async registerDevice(input: { siteId: string; name: string; kind: DeviceKind; externalKey?: string | null }): Promise<DeviceRecord> {
+    const existing = [...this.devices.values()].find((d) => d.siteId === input.siteId && input.externalKey != null && d.externalKey === input.externalKey);
+    if (existing) return { ...existing };
+    const record: DeviceRecord = {
+      id: randomUUID(), siteId: input.siteId, name: input.name, kind: input.kind,
+      externalKey: input.externalKey ?? null, createdAtMs: Date.now(), lastSeenAtMs: null,
+    };
+    this.devices.set(record.id, record);
+    return { ...record };
+  }
+
+  async listDevices(siteId: string): Promise<DeviceRecord[]> {
+    return [...this.devices.values()].filter((d) => d.siteId === siteId).map((d) => ({ ...d }));
+  }
+
+  async ingestTelemetry(siteId: string, samples: TelemetrySampleInput[]): Promise<IngestTelemetryResult> {
+    const result: IngestTelemetryResult = { accepted: 0, duplicates: 0, rejected: [] };
+    const seen = new Set(this.telemetry.map((t) => `${t.deviceId}|${t.metric}|${t.observedAtMs}`));
+    const touched = new Set<string>();
+    for (const sample of samples) {
+      const device = this.devices.get(sample.deviceId);
+      if (!device || device.siteId !== siteId) {
+        result.rejected.push({ deviceId: sample.deviceId, reason: 'device not registered to this site' });
+        continue;
+      }
+      const key = `${sample.deviceId}|${sample.metric}|${sample.observedAtMs}`;
+      if (seen.has(key)) { result.duplicates += 1; continue; }
+      seen.add(key);
+      this.telemetry.push({ ...sample, siteId, receivedAtMs: Date.now() });
+      touched.add(device.id);
+      result.accepted += 1;
+    }
+    for (const id of touched) {
+      const device = this.devices.get(id);
+      if (device) device.lastSeenAtMs = Date.now();
+    }
+    return result;
+  }
+
+  async queryTelemetry(siteId: string, filter: { deviceId?: string; sinceMs?: number; limit: number }): Promise<TelemetrySample[]> {
+    return this.telemetry
+      .filter((t) => t.siteId === siteId
+        && (filter.deviceId == null || t.deviceId === filter.deviceId)
+        && (filter.sinceMs == null || t.observedAtMs >= filter.sinceMs))
+      .sort((a, b) => b.observedAtMs - a.observedAtMs)
+      .slice(0, filter.limit)
+      .map((t) => ({ ...t }));
+  }
+
+  async sweepTelemetry(retentionDays: number): Promise<number> {
+    const cutoff = Date.now() - retentionDays * 24 * 3600 * 1000;
+    const before = this.telemetry.length;
+    this.telemetry = this.telemetry.filter((t) => t.observedAtMs >= cutoff);
+    return before - this.telemetry.length;
   }
 
   async enqueueWorkflowStart(payload: WorkflowStartPayload): Promise<void> {
