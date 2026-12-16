@@ -1,0 +1,52 @@
+# MINE OS CI. Runs the same commands verified locally; a Postgres service
+# container runs the real-database integration suite instead of skipping it.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: testpw
+          POSTGRES_DB: mineos_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      MINEOS_TEST_DATABASE_URL: postgres://postgres:testpw@localhost:5432/mineos_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Typecheck (root, API, core-runtime)
+        run: |
+          npm run typecheck
+          npm run typecheck --workspace=@mine-os/api
+          npx tsc -p apps/core-runtime/tsconfig.json --noEmit
+      - name: API tests (incl. real Postgres integration)
+        run: npm test --workspace=@mine-os/api
+      - name: Frontend tests
+        run: npx vitest run
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Production build (SPA)
+        run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Production build (API)
+        run: npm run build --workspace=@mine-os/api
+      - name: Dependency audit (informational; known majors tracked in docs)
+        run: npm audit --omit=dev || true

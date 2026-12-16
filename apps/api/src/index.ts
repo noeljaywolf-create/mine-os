@@ -42,8 +42,17 @@ if (databaseUrl) {
     idleTimeoutMillis: 30000,
   });
   repository = new PostgresInvestigationRepository(pool);
-  rateLimiter = new PostgresRateLimiter(pool);
-  console.log(`Postgres repository configured (${new URL(databaseUrl).host}).`);
+  // Shared-store limiter is required for multi-instance deployments. The
+  // in-memory option exists only for single-instance installations and
+  // diagnostics; it is never chosen implicitly when DATABASE_URL is set.
+  const limiterStore = process.env['RATE_LIMIT_STORE'] ?? 'postgres';
+  if (limiterStore === 'memory') {
+    console.warn('WARNING: RATE_LIMIT_STORE=memory — rate limits are per-process and NOT enforced across instances.');
+    rateLimiter = new InMemoryRateLimiter();
+  } else {
+    rateLimiter = new PostgresRateLimiter(pool);
+  }
+  console.log(`Postgres repository configured (${new URL(databaseUrl).host}); rate limiter: ${rateLimiter.kind}.`);
 } else {
   repository = new InMemoryInvestigationRepository();
   rateLimiter = new InMemoryRateLimiter();
