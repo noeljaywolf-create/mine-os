@@ -15,6 +15,8 @@ export interface StoredTokens {
   refreshToken?: string;
   /** Epoch ms at which the access token expires, when known. */
   expiresAtMs?: number;
+  /** Last id_token, retained only as an end-session hint for logout redirects. */
+  idToken?: string;
 }
 
 const TOKENS_KEY = 'mineos.api.tokens';
@@ -82,6 +84,7 @@ export function isJwtExpired(token: string, nowMs: number = Date.now(), skewMs =
 export interface PkceSession {
   codeVerifier: string;
   state: string;
+  nonce?: string;
 }
 
 export function savePkceSession(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null, session: PkceSession): void {

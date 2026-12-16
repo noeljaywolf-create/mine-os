@@ -16,11 +16,14 @@ import {
   isJwtExpired,
   jwtExpiryMs,
   logoutOidc,
+  logoutOidcRemote,
   newIdempotencyKey,
   type ApiConfig,
   type AuditEntry,
   type Investigation,
   type InvestigationStatus,
+  type SiteSummary,
+  type TokenManager,
   type TokenStore,
 } from '../api';
 
@@ -43,18 +46,21 @@ const inputClass = 'w-full rounded-[2px] border border-[color:var(--hairline)] b
 
 export interface InvestigationsProps {
   /** Test/embedding seam: inject a pre-wired stack. Defaults to the environment singleton. */
-  api?: { config: ApiConfig; investigations: InvestigationsService; tokenStore: TokenStore };
+  api?: { config: ApiConfig; investigations: InvestigationsService; tokenStore: TokenStore; tokenManager?: TokenManager };
 }
 
 export function Investigations({ api }: InvestigationsProps) {
   const env = useMemo(() => api ?? getEnvironmentApi(), [api]);
-  const { config, investigations, tokenStore } = env;
+  const { config, investigations, tokenStore, tokenManager } = env;
   const configured = isApiConfigured(config);
 
   const [tokenLabel, setTokenLabel] = useState<string | null>(null);
   const [tokenExpired, setTokenExpired] = useState(false);
   const [manualToken, setManualToken] = useState('');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [hasToken, setHasToken] = useState(false);
+  const [sites, setSites] = useState<SiteSummary[] | null>(null);
+  const [sitesNotice, setSitesNotice] = useState<string | null>(null);
   const [siteId, setSiteId] = useState(() => { try { return sessionStorage.getItem(SITE_KEY) ?? ''; } catch { return ''; } });
 
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -87,11 +93,14 @@ export function Investigations({ api }: InvestigationsProps) {
     if (!tokens) {
       setTokenLabel(null);
       setTokenExpired(false);
+      setHasToken(false);
+      setSites(null);
       return;
     }
     const exp = jwtExpiryMs(tokens.accessToken);
     setTokenLabel(exp ? `token expires ${new Date(exp).toLocaleTimeString()}` : 'token stored (opaque credential)');
     setTokenExpired(isJwtExpired(tokens.accessToken));
+    setHasToken(true);
   }, [tokenStore]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -130,6 +139,7 @@ export function Investigations({ api }: InvestigationsProps) {
           const done = await completeOidcLogin(config.oidc, window.location.href, typeof sessionStorage !== 'undefined' ? sessionStorage : null, tokenStore);
           if (!cancelled && done) {
             window.history.replaceState({}, '', window.location.pathname);
+            tokenManager?.attach();
             setAuthNotice('Signed in via OIDC. Backend authorization still applies per request.');
           }
         } catch (err) {
@@ -155,6 +165,31 @@ export function Investigations({ api }: InvestigationsProps) {
     setSelectedId(null);
   }, [siteId]);
 
+  // Site discovery: server-scoped list for the current credential. Failure
+  // (e.g. no credential yet) falls back to manual entry — never guessed data.
+  useEffect(() => {
+    if (!configured || !hasToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const discovered = await investigations.listSites();
+        if (cancelled) return;
+        setSites(discovered);
+        setSitesNotice(discovered.length === 0 ? 'No sites are assigned to this credential. Ask an administrator to assign a site.' : null);
+        if (discovered.length > 0 && !sessionStorage.getItem(SITE_KEY)) {
+          persistSite(discovered[0]!.id);
+        }
+      } catch {
+        if (!cancelled) {
+          setSites(null);
+          setSitesNotice('Site discovery unavailable — enter a Site ID manually (the backend still enforces access).');
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configured, hasToken, investigations]);
+
   const persistSite = (value: string) => {
     setSiteId(value);
     setOffset(0);
@@ -165,6 +200,7 @@ export function Investigations({ api }: InvestigationsProps) {
     const token = manualToken.trim();
     if (!token) return;
     tokenStore.save({ accessToken: token, expiresAtMs: jwtExpiryMs(token) ?? undefined });
+    tokenManager?.attach();
     setManualToken('');
     setAuthNotice('Credential stored for this session only. The backend verifies it on every request.');
     setAuthExpired(false);
@@ -173,7 +209,19 @@ export function Investigations({ api }: InvestigationsProps) {
   };
 
   const handleSignOut = () => {
-    logoutOidc(tokenStore, typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    tokenManager?.stop();
+    const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+    if (config.oidc) {
+      // Local credentials are cleared first inside logoutOidcRemote, then
+      // the browser redirects to the IdP end-session endpoint.
+      void logoutOidcRemote(config.oidc, tokenStore, storage).then((redirected) => {
+        if (!redirected) setAuthNotice('Signed out locally (IdP end-session unavailable).');
+      });
+    } else {
+      logoutOidc(tokenStore, storage);
+    }
+    setHasToken(false);
+    setSites(null);
     setTokenLabel(null);
     setTokenExpired(false);
     setItems([]);
@@ -337,9 +385,21 @@ export function Investigations({ api }: InvestigationsProps) {
             <PanelTitle right={<KeyRound size={12} className="text-ink-400" />}>Backend sign-in &amp; site scope</PanelTitle>
             <div className="grid gap-2 p-3 md:grid-cols-[1fr_1fr] xl:grid-cols-[1.4fr_1fr_auto]">
               <div>
-                <label htmlFor="inv-site" className="label-micro mb-1 block">Site ID (sent as X-Site-Id)</label>
-                <input id="inv-site" value={siteId} onChange={(e) => persistSite(e.target.value)} placeholder="e.g. site-a" className={inputClass} />
-                <p className="mt-1 text-2xs text-ink-500">The backend enforces site isolation — a site your credential cannot access returns 403.</p>
+                {sites && sites.length > 0 ? (
+                  <>
+                    <label htmlFor="inv-site-select" className="label-micro mb-1 block">Site (from backend discovery)</label>
+                    <Select id="inv-site-select" value={siteId} onChange={(e) => persistSite(e.target.value)}>
+                      {sites.map((s) => <option key={s.id} value={s.id}>{s.name === s.id ? s.id : `${s.name} (${s.id})`}</option>)}
+                    </Select>
+                    <p className="mt-1 text-2xs text-ink-500">Only sites your credential may access are listed (enforced server-side).</p>
+                  </>
+                ) : (
+                  <>
+                    <label htmlFor="inv-site" className="label-micro mb-1 block">Site ID (sent as X-Site-Id)</label>
+                    <input id="inv-site" value={siteId} onChange={(e) => { persistSite(e.target.value); }} placeholder="e.g. site-a" className={inputClass} />
+                    <p className="mt-1 text-2xs text-ink-500">{sitesNotice ?? 'Sign in to load your sites. The backend enforces isolation — an inaccessible site returns 403.'}</p>
+                  </>
+                )}
               </div>
               <div>
                 <label htmlFor="inv-token" className="label-micro mb-1 block">Bearer credential (OIDC token or API key)</label>

@@ -213,4 +213,33 @@ describe('OIDC PKCE flow', () => {
       .catch((e: unknown) => e);
     expect((err as ApiError).code).toBe('OIDC_STATE_MISMATCH');
   });
+
+  it('binds the login with a nonce and rejects an id_token whose nonce differs', async () => {
+    const storage = fakeStorage();
+    let assigned = '';
+    const discovery = async () => jsonResponse({ authorization_endpoint: 'https://idp.test/authorize', token_endpoint: 'https://idp.test/token' });
+    await beginOidcLogin(oidcConfig, storage, { fetchFn: discovery as never, assign: (url) => { assigned = url; } });
+    const authUrl = new URL(assigned);
+    const stored = JSON.parse(storage.getItem('mineos.api.pkce') ?? '{}') as { nonce?: string };
+    expect(stored.nonce).toBeTruthy();
+    expect(authUrl.searchParams.get('nonce')).toBe(stored.nonce);
+
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256' })).toString('base64url');
+    const idPayload = (nonce: string) => Buffer.from(JSON.stringify({ sub: 'u-1', nonce, exp: 2000000000 })).toString('base64url');
+    const tokenFetch = (nonce: string) => async (url: string) => url.includes('.well-known')
+      ? jsonResponse({ authorization_endpoint: 'https://idp.test/authorize', token_endpoint: 'https://idp.test/token' })
+      : jsonResponse({ access_token: `${header}.${idPayload(nonce)}.sig`, id_token: `${header}.${idPayload(nonce)}.sig`, refresh_token: 'r-9' });
+
+    const tokens: TokenStore = createSessionTokenStore(storage);
+    storage.setItem('mineos.api.pkce', JSON.stringify({ codeVerifier: 'v', state: 's', nonce: 'expected-nonce' }));
+    const err = await completeOidcLogin(oidcConfig, 'http://localhost:5173/app/investigations?code=c&state=s', storage, tokens, { fetchFn: tokenFetch('wrong-nonce') as never })
+      .catch((e: unknown) => e);
+    expect((err as ApiError).code).toBe('OIDC_NONCE_MISMATCH');
+    expect(tokens.load()).toBeNull();
+
+    storage.setItem('mineos.api.pkce', JSON.stringify({ codeVerifier: 'v', state: 's', nonce: 'expected-nonce' }));
+    const done = await completeOidcLogin(oidcConfig, 'http://localhost:5173/app/investigations?code=c&state=s', storage, tokens, { fetchFn: tokenFetch('expected-nonce') as never });
+    expect(done?.refreshToken).toBe('r-9');
+    expect(done?.idToken).toBeTruthy();
+  });
 });

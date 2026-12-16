@@ -16,8 +16,9 @@ import { ApiError } from './errors';
  */
 
 export interface TokenProvider {
-  getAccessToken(): string | null;
-  onUnauthorized?(): void;
+  /** May be async (silent-refresh coordination happens here, before sending). */
+  getAccessToken(): string | null | Promise<string | null>;
+  onUnauthorized?(): void | Promise<void>;
 }
 
 export interface RequestOptions {
@@ -59,7 +60,7 @@ export class ApiClient {
     options.signal?.addEventListener('abort', onCallerAbort, { once: true });
 
     const headers: Record<string, string> = { accept: 'application/json' };
-    const token = this.tokenProvider.getAccessToken();
+    const token = await this.tokenProvider.getAccessToken();
     if (token) headers['authorization'] = `Bearer ${token}`;
     if (options.siteId) headers['x-site-id'] = options.siteId;
     if (options.idempotencyKey) headers['idempotency-key'] = options.idempotencyKey;
@@ -67,6 +68,11 @@ export class ApiClient {
 
     let response: Response;
     try {
+      // Cancellation/timeout may have fired while awaiting the token
+      // (e.g. silent refresh): never send with an already-aborted signal.
+      if (controller.signal.aborted) {
+        throw new Error('aborted-before-send');
+      }
       response = await this.fetchFn(this.url(path), {
         method,
         headers,
@@ -101,7 +107,11 @@ export class ApiClient {
       const message = typeof err?.message === 'string' ? err.message : (response.statusText || `Request failed (${response.status})`);
       const requestId = typeof err?.requestId === 'string' ? err.requestId : (response.headers.get('x-request-id') ?? undefined);
       console.warn(`[api] ${method} ${path} -> ${response.status} ${code}${requestId ? ` (${requestId})` : ''}`);
-      if (response.status === 401) this.tokenProvider.onUnauthorized?.();
+      if (response.status === 401) {
+        // Fire-and-forget with failure swallowed: the 401 ApiError below is
+        // what the caller acts on; refresh coordination continues async.
+        void Promise.resolve(this.tokenProvider.onUnauthorized?.()).catch(() => undefined);
+      }
       throw new ApiError({ status: response.status, code, message, requestId, details: err?.details });
     }
 

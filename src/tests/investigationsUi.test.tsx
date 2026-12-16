@@ -44,6 +44,7 @@ describe('Investigations module (backend-backed)', () => {
       const method = init?.method ?? 'GET';
       const headers = (init?.headers ?? {}) as Record<string, string>;
       calls.push({ method, url: String(url), idem: headers['idempotency-key'] });
+      if (method === 'GET' && String(url).includes('/sites')) return fakeResponse({ data: [{ id: 'site-a', name: 'Site A' }], total: 1 });
       if (method === 'GET' && String(url).includes('/investigations/inv-2')) return fakeResponse({ data: serverMoved ? movedRecord : createdRecord });
       if (method === 'GET' && String(url).includes('/investigations?')) {
         return fakeResponse({ data: [existing, createdRecord], total: 2, limit: 20, offset: 0 });
@@ -68,8 +69,9 @@ describe('Investigations module (backend-backed)', () => {
       </MemoryRouter>,
     );
 
-    // Site scope entry drives the first load.
-    fireEvent.change(screen.getByPlaceholderText('e.g. site-a'), { target: { value: 'site-a' } });
+    // Site discovery populates the selector; choosing a site drives the load.
+    const siteSelect = await screen.findByLabelText(/Site \(from backend discovery\)/);
+    fireEvent.change(siteSelect, { target: { value: 'site-a' } });
     expect(await screen.findByText('North sump rising')).toBeInTheDocument();
 
     // Create flow (idempotency key attached).

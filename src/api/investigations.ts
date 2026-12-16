@@ -48,6 +48,11 @@ export interface AuditEntry {
   requestId: string;
 }
 
+export interface SiteSummary {
+  id: string;
+  name: string;
+}
+
 export interface InvestigationListPage {
   items: Investigation[];
   total: number;
@@ -97,6 +102,11 @@ const auditEntrySchema = z.object({
   requestId: z.string(),
 }).passthrough();
 
+const sitesSchema = z.object({
+  data: z.array(z.object({ id: z.string(), name: z.string() }).passthrough()),
+  total: z.number(),
+});
+
 const auditLogSchema = z.object({
   data: z.array(auditEntrySchema),
   total: z.number(),
@@ -123,6 +133,12 @@ export class InvestigationsService {
 
   async ready(signal?: AbortSignal): Promise<unknown> {
     return this.client.get('/ready', { signal });
+  }
+
+  /** Sites the authenticated principal may access (enforced server-side). */
+  async listSites(signal?: AbortSignal): Promise<SiteSummary[]> {
+    const raw = await this.client.get('/sites', { signal });
+    return parse(sitesSchema, raw, 'site list').data;
   }
 
   async list(

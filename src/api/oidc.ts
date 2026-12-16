@@ -2,6 +2,7 @@ import type { OidcClientConfig } from './config';
 import { ApiError } from './errors';
 import {
   clearPkceSession,
+  decodeJwtPayload,
   jwtExpiryMs,
   loadPkceSession,
   savePkceSession,
@@ -21,11 +22,13 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 interface DiscoveryDocument {
   authorization_endpoint?: unknown;
   token_endpoint?: unknown;
+  end_session_endpoint?: unknown;
 }
 
 interface TokenResponse {
   access_token?: unknown;
   refresh_token?: unknown;
+  id_token?: unknown;
   expires_in?: unknown;
 }
 
@@ -72,14 +75,16 @@ export async function beginOidcLogin(
   const { authorizationEndpoint } = await fetchDiscovery(config.issuer, fetchFn);
   const codeVerifier = generateCodeVerifier();
   const state = generateState();
+  const nonce = generateState();
   const challenge = await codeChallengeS256(codeVerifier);
-  savePkceSession(storage, { codeVerifier, state });
+  savePkceSession(storage, { codeVerifier, state, nonce });
   const params = new URLSearchParams({
     response_type: 'code',
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     scope: config.scope,
     state,
+    nonce,
     code_challenge: challenge,
     code_challenge_method: 'S256',
   });
@@ -110,6 +115,7 @@ async function postTokenRequest(
   return {
     accessToken: body.access_token,
     ...(typeof body.refresh_token === 'string' && body.refresh_token ? { refreshToken: body.refresh_token } : {}),
+    ...(typeof body.id_token === 'string' && body.id_token ? { idToken: body.id_token } : {}),
     ...(expiresAtMs ? { expiresAtMs } : {}),
   };
 }
@@ -144,6 +150,17 @@ export async function completeOidcLogin(
     client_id: config.clientId,
     code_verifier: session.codeVerifier,
   }, fetchFn);
+  // Nonce binding: when the provider returns an id_token, its nonce claim
+  // must echo the value sent in the authorization request. (Decoding only —
+  // signature verification of id_tokens is the resource server's job in this
+  // architecture; the API verifies access tokens on every request.)
+  if (tokens.idToken && session.nonce) {
+    const claims = decodeJwtPayload(tokens.idToken);
+    if (claims?.['nonce'] !== session.nonce) {
+      clearPkceSession(storage);
+      throw new ApiError({ status: 0, code: 'OIDC_NONCE_MISMATCH', message: 'OIDC id_token nonce mismatch — login aborted', retryable: false });
+    }
+  }
   clearPkceSession(storage);
   tokenStore.save(tokens);
   return tokens;
@@ -165,6 +182,7 @@ export async function refreshOidcTokens(
     client_id: config.clientId,
   }, fetchFn);
   if (!tokens.refreshToken) tokens.refreshToken = current.refreshToken;
+  if (!tokens.idToken && current.idToken) tokens.idToken = current.idToken;
   tokenStore.save(tokens);
   return tokens;
 }
@@ -172,4 +190,35 @@ export async function refreshOidcTokens(
 export function logoutOidc(tokenStore: TokenStore, storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null): void {
   tokenStore.clear();
   clearPkceSession(storage);
+}
+
+/**
+ * Full logout: clear local credentials FIRST (so no request can race the
+ * redirect with a live token), then redirect to the IdP end-session
+ * endpoint when one is advertised, with id_token_hint + post_logout URI.
+ * Falls back to a purely local logout when discovery/endpoint is absent.
+ */
+export async function logoutOidcRemote(
+  config: OidcClientConfig,
+  tokenStore: TokenStore,
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+  deps: { fetchFn?: FetchLike; assign?: (url: string) => void } = {},
+): Promise<boolean> {
+  const idTokenHint = tokenStore.load()?.idToken;
+  logoutOidc(tokenStore, storage);
+  try {
+    const fetchFn = deps.fetchFn ?? ((input, init) => fetch(input, init));
+    const res = await fetchFn(`${config.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`);
+    if (!res.ok) return false;
+    const doc = (await res.json()) as DiscoveryDocument;
+    if (typeof doc.end_session_endpoint !== 'string') return false;
+    const params = new URLSearchParams({ post_logout_redirect_uri: config.redirectUri });
+    if (idTokenHint) params.set('id_token_hint', idTokenHint);
+    const url = `${doc.end_session_endpoint}?${params.toString()}`;
+    if (deps.assign) deps.assign(url);
+    else window.location.assign(url);
+    return true;
+  } catch {
+    return false;
+  }
 }
