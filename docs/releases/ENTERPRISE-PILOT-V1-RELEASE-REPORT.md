@@ -85,7 +85,7 @@ Operator diagnostics: a TLS failure surfaces as a denied request (401) and the v
 
 Playwright 1.64.1 / Chromium, `E2E_BASE_URL=http://127.0.0.1:18080` against the production Compose stack:
 
-- Full suite run 1: **27/28**, run 2: **22/28**, a rerun of the four failure-prone specs: see `RELEASE-ACCEPTANCE-MATRIX.md` (updated from the background run's log).
+- Full suite run 1: **27/28**, run 2: **22/28**; four-spec rerun (engineering, intelligence, responsiveness, operations-desk): **23/24**. Final numbers are in `RELEASE-ACCEPTANCE-MATRIX.md`.
 - Failures are **flaky and non-deterministic between runs** (the same test passes alone or in a smaller run and fails in the full run), pointing at timing under load rather than a reproducible product defect. Screenshots and error contexts are under `test-results/`.
 - The suite now starts from the correct signed-in state (harness fixed in this pass).
 - Honest status: E2E is **not a green gate** yet; it is an open release item. It does not block the pilot because it exercises UI flows already covered by the 156 unit/integration tests, but it must be stabilized before a final release.
