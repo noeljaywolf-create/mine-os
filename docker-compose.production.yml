@@ -106,6 +106,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - ./deploy/monitoring/api-token:/etc/prometheus/api-token:ro
       - promdata:/prometheus
     ports:

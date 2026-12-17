@@ -4,6 +4,19 @@ _Status legend: **PASS** executed here · **PARTIAL** executed with a bounded sc
 **BLOCKED** requires customer/external infrastructure or hardware · **FAIL** executed and failed._
 Nothing unexecuted is marked PASS.
 
+## Qualification categories (never implied by each other)
+
+| Category | Status | Basis |
+|---|---|---|
+| Automated software checks | **PASS** | `scripts/release-gate.mjs` exit 0 (typechecks, API + frontend suites, builds, compose config, script syntax, security ceilings, docs) |
+| Browser E2E qualification | **PARTIAL** | Packaged-stack Playwright runs; the tab race is root-caused/fixed, forecast-analysis tests remain intermittent under sustained load |
+| Infrastructure qualification | **PARTIAL** | Compose package drilled (install/upgrade/rollback/restore/restart); bare-metal, TLS edge, IdP, PITR, HA, Grafana pending |
+| Physical commissioning | **NOT STARTED** | Requires a site: device feedback, interlocks, calibration, safety case |
+
+A green automated check does **not** imply the other three categories are complete.
+
+## Detailed rows
+
 | Area | Item | Status | Evidence |
 |---|---|---|---|
 | Install | Production images build | PASS | api 776 MB, web 79 MB (`mine-os-api:local`, `mine-os-web:local`) |
@@ -24,6 +37,9 @@ Nothing unexecuted is marked PASS.
 | Gateway | Invalid device rejected | PASS | 422, nothing written |
 | Disk | Disk exhaustion | PARTIAL | Executed on an isolated 128 MB tmpfs Postgres: at 100% full, API reads and writes return structured 500s (the shared Postgres rate limiter writes on every request), telemetry is refused (never silently accepted), logs carry the Postgres error + reqId, `/ready` stays 200 (connection-only check). `TRUNCATE` of the filler failed at 100% full, so recovery required external capacity restoration and could not be demonstrated inside the fixed-size tmpfs. |
 | Gate | Automated release gate | PASS | `node scripts/release-gate.mjs` exit 0: typechecks, API + frontend tests, SPA/API builds, compose config, bash syntax, advisory/scan ceilings, documentation presence |
+| Resilience | Disk exhaustion with resilient limiter | PASS (drill) | 128 MB tmpfs Postgres at 100%: `/ready` degraded (write=false), reads 200, mutations/telemetry 503 fail-closed; after external capacity restore: ready, write 201, read 200 |
+| Resilience | Telemetry pipeline drill | PASS | 8/8: delayed kept with true timestamp, future rejected, duplicates counted, reconnect advances lastSeen, 2000 samples at ~478/s, SIGKILL mid-batch leaves 0 or 500 rows |
+| Resilience | Deep readiness fields | PASS | API tests: degraded on write failure (200), not_ready on connectivity loss (503), liveness independent |
 | TLS | Untrusted certificate denied | PASS | drill case 1 |
 | TLS | Trusted valid certificate accepted (replacement/recovery) | PASS | drill case 2 |
 | TLS | Expired certificate denied even when trusted | PASS | drill case 3 |

@@ -1,0 +1,65 @@
+# MINE OS Prometheus alert rules. Deployed with the monitoring profile
+# (docker compose --profile monitoring). Thresholds are starting points to
+# tune per site; every alert names the operator action in its description.
+groups:
+  - name: mineos-availability
+    rules:
+      - alert: MineosApiDown
+        expr: up{job="mineos-api"} == 0
+        for: 2m
+        labels: { severity: critical, owner: platform }
+        annotations:
+          summary: "MINE OS API is not scrapeable (down or hung)"
+          description: "Check `docker compose ps` and `docker compose logs api`. /health is DB-independent, so a failure here is the process itself."
+      - alert: MineosDatabaseDown
+        expr: mineos_dependency_up{component="database"} == 0
+        for: 1m
+        labels: { severity: critical, owner: dba }
+        annotations:
+          summary: "PostgreSQL connectivity lost"
+          description: "Check the `db` container and host disk. /ready will be 503 not_ready. Do not delete the data volume; follow docs/operations/BACKUP-DR.md if the database will not start."
+      - alert: MineosDatabaseReadOnly
+        expr: mineos_dependency_up{component="database_write"} == 0
+        for: 5m
+        labels: { severity: critical, owner: platform }
+        annotations:
+          summary: "Database write capability lost (reads still served)"
+          description: "Most likely storage exhaustion. Check /ready checks.writeError and host disk (node_exporter). Mutations are failing closed; free capacity before anything else."
+      - alert: MineosRateLimiterDegraded
+        expr: mineos_dependency_up{component="rate_limiter_store"} == 0
+        for: 5m
+        labels: { severity: warning, owner: platform }
+        annotations:
+          summary: "Shared rate-limit store degraded - per-instance fallback active"
+          description: "Reads continue locally limited; mutations return 503 RATE_LIMIT_STORE_UNAVAILABLE. Correlate with database alarms."
+
+  - name: mineos-traffic
+    rules:
+      - alert: Mineos5xxRate
+        expr: sum(rate(mineos_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(mineos_http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels: { severity: warning, owner: platform }
+        annotations:
+          summary: "More than 5% of API responses are 5xx"
+          description: "Correlate with database and limiter alarms; use requestIds from the response envelope to find the failing requests in logs."
+      - alert: MineosAuthFailureSpike
+        expr: sum(rate(mineos_http_requests_total{status="401"}[5m])) > 1
+        for: 10m
+        labels: { severity: warning, owner: security }
+        annotations:
+          summary: "Sustained 401 rate - possible credential expiry or brute force"
+          description: "Review audit_log for the actors and source addresses; revoke leaked keys by redeploying without them."
+      - alert: MineosLatencyHigh
+        expr: |
+          sum(rate(mineos_http_request_duration_seconds_sum[5m]))
+          / clamp_min(sum(rate(mineos_http_request_duration_seconds_count[5m])), 0.001) > 1
+        for: 10m
+        labels: { severity: warning, owner: platform }
+        annotations:
+          summary: "Mean API latency above 1s for 10 minutes"
+          description: "Check database latency, rate-limiter contention (single hot actor) and host load. See docs/operations/RUNBOOK.md section 6."
+
+# Device telemetry staleness is not exported as a metric: check it with
+#   SELECT id, name, last_seen_at FROM devices ORDER BY last_seen_at NULLS FIRST;
+# and in the SPA (freshness indicators). Deliberately no alert rule on a
+# metric that does not exist.
