@@ -1,89 +1,130 @@
 # MINE OS
 
-Operational intelligence for underground mining — a demonstration build with a deterministic synthetic mine simulation.
+**Industrial operations intelligence for underground mining** — one operating
+picture across water, power, production and risk, backed by a deterministic
+coupled simulation and a persistent, auditable backend.
 
 **Live demo:** https://noeljaywolf-create.github.io/mine-os/
+**Guide:** [MINE-OS-USER-AND-ENGINEERING-GUIDE.md](./MINE-OS-USER-AND-ENGINEERING-GUIDE.md) · **Release status:** Enterprise Pilot v1.0.0-rc1 ([docs/releases](./docs/releases))
 
-**User and engineering guide:** [MINE-OS-USER-AND-ENGINEERING-GUIDE.md](./MINE-OS-USER-AND-ENGINEERING-GUIDE.md) — screen-by-screen instructions, graphs, formulas, units and simulation limits.
+---
 
-MINE OS connects dewatering, power and production into one operating picture. Two products share a single engine:
+## What MINE OS does
+
+MINE OS connects dewatering, power and production into one canonical state:
 
 - **DeepWater Intelligence** — sump water balance, level forecasts, pumping capability and uncertainty.
 - **Mine Impact Intelligence** — zone availability, deferred tonnes, energy cost and recovery exposure.
+- **Engineering Lab** — hydraulic solving, joint-failure stress cases, recovery comparison, investment studies and graded engineering challenges.
+- **Mission Control / Digital Twin / Energy / Production / Forecast / Analytics** — the shared operating picture, dependency graph and decision surfaces.
 
-## Phase 2 engineering upgrade
+Every module reads the same state: trip a feeder in the Digital Twin and the
+consequence appears in the sump forecast, the production table, the incident
+record and the decision ledger.
 
-The source now includes an **Engineering Lab** at `/app/engineering`, alongside every original module. The published URL above is not automatically updated by local source changes.
+## Platform capabilities
 
-- Shared-main pump/system curve intersections with bounded root finding, Darcy–Weisbach losses, Haaland/laminar friction, speed affinity, motor limits and series/parallel configurations.
-- Multi-sump integration with explicit transfers, stage-storage interpolation, overflow, actual withdrawal limits and per-step/cumulative conservation diagnostics.
-- Capacity-constrained source/feeder allocation, generator switching prerequisites, scheduled repair, shifts, recovery ramps, primary/alternative ore routes, shared hoist limits and a finite material buffer.
-- Three synchronized schematic twins, historical input snapshots and time-filtered replay telemetry.
-- Recovery comparison, bounded duty search retaining rejected candidates, combined stress cases, independent evidence requests and six infrastructure-investment alternatives.
-- Five deterministic engineering challenges with evidence-process scoring, plus executive and engineering presentations.
-- Investigation evidence now includes timestamps, independent inspections, simultaneous/masked-fault reasoning and same-solver restoration comparisons. Challenge grading requires cited causes, a numerical mechanism, a tested alternative and a verification proposal; advanced cases include concurrent impairments.
-- Recovery comparisons rank sustained achieved performance rather than configured response delay. The validation view includes a runtime engineering-proof inventory; see `ENGINEERING-PROOF-COVERAGE.md` for the consequence-to-proof matrix.
-- **Show Engineering Basis** panels and downloadable JSON evidence reports, with declared assumptions, provenance, numerical status, sensitivity and limitations.
+| Area | Capability |
+|---|---|
+| Simulation core | Deterministic coupled power → hydraulics → storage → production kernel; scenario branching, replay, exports (PDF/CSV/JSON) with provenance. |
+| Backend API | Fastify 5 / Node 22 service (`apps/api`) with hashed API keys + OIDC RS256 identity, server-side role ranks, per-site isolation, Zod validation, idempotency, optimistic locking, soft delete and an append-only audit trail. |
+| Persistence | PostgreSQL 16 repository with transactional idempotency and a migration runner; in-memory store only for development/tests. |
+| Identity | OIDC Authorization Code + PKCE in the SPA (nonce/state bound), silent token refresh with rotation and revocation handling, or machine API keys. |
+| Industrial data | Site-scoped device registry and telemetry ingestion (duplicate protection, future-timestamp rejection, last-seen freshness), retention job. |
+| Device control | Read-only by default. Read & control mode dispatches to a commissioned gateway first and mirrors locally only on acknowledgement — fail-closed. |
+| Resilience | Capability-based `/ready` (connectivity/read/write/storage), Prometheus `/metrics`, durable workflow-start outbox with retry/dead-letter, degraded rate limiting on shared-store failure. |
+| Deployment | Production Compose package, installer lifecycle (`install/upgrade/rollback/backup/restore/uninstall`), SBOM and image scans. |
 
-Start with **Engineering Lab → Joint failure / stress → Initiate Simulated Feeder Failure**. Advance one hour, inspect the electrical/hydraulic/sectional twins, compare A–E recovery alternatives, then inspect a pump in **Hydraulic laboratory** and change its main diameter or valve opening. DeepWater and Mine Impact read the same scenario.
+## Architecture
 
-Read [ENGINEERING-AUDIT.md](./ENGINEERING-AUDIT.md) for the original gaps and [ENGINEERING-VERIFICATION.md](./ENGINEERING-VERIFICATION.md) for verification coverage and remaining model limits. This is an engineering demonstration, not an enterprise-readiness or field-validation claim.
+```
+Browser (SPA: React + Vite) ── /api ──► API (Fastify, Node 22) ──► PostgreSQL 16
+        │                                  │
+        │                                  ├──► Temporal (optional: workflow starts via durable outbox)
+        │                                  └──► OIDC provider (token verification)
+        └──► Industrial gateway (read: /samples/latest · control: /control, gated)
+```
 
-Every module reads the same canonical state. Trip a feeder in the Digital Twin and the consequence appears in the sump forecast, the production table, the incident record and the decision ledger.
+Monorepo layout: the SPA lives at the repository root (`src/`), the API in
+`apps/api`, Temporal workflows in `apps/core-runtime`, shared code in
+`packages/*` (npm workspaces).
 
-## Demonstration boundaries
-
-This is a demonstration, not a deployment:
-
-- The Kestrel Ridge site is fictional. Geometry and nameplate values are synthetic.
-- There is no PLC, SCADA, historian or CMMS connection.
-- The platform never commands plant equipment. Interventions are scenario inputs.
-- Forecasts are deterministic model output and require engineering validation.
-- Role switching demonstrates permission boundaries; it is **not** authentication.
-- No functional-safety, cyber or regulatory certification is claimed.
-- State is in memory only. Refreshing the page resets the simulation.
-
-## 5-minute walkthrough
-
-1. Open **Mission Control** to see the shared operating picture.
-2. Create an editable branch in **Scenario Lab**, then go to **Digital Twin**, select `F-02 Central 11 kV Feeder`, and set it to `failed`.
-3. Open **DeepWater Intelligence** — pump capability and sump forecasts have changed.
-4. Open **Mine Impact** — zone throughput and value exposure have moved with it.
-5. Open **Incident Command** — the correlated incident carries evidence and competing hypotheses.
-6. Open **Scenario Lab** — branch the scenario, change an assumption, compare against baseline, then replay the run.
-7. Open **Decision Ledger** — record the intervention with its alternatives and evidence.
-8. Open **Governance & Safety** — inspect the permission matrix and stated limits.
-
-Keyboard: `Space` runs or pauses the simulation, `Escape` closes overlays.
-
-## Stack
-
-React 18 · TypeScript 5.7 · Vite 5 · Tailwind 3 · Zustand 5 · React Router 6 · ECharts 5 · `@xyflow/react` 12 · Framer Motion 11 · Vitest · Playwright
-
-## Local development
+## Quick start (development)
 
 ```bash
 npm install
-npm run dev          # http://localhost:5173
-npm run typecheck
-npm run build:pages  # production build + SPA fallback for static hosts
-npm run build:publish # refresh the docs/ build published by GitHub Pages
-npm run build        # standalone production build served at /
-npm run preview
+npm run dev            # SPA at http://localhost:5173
+
+# API (separate terminal; Postgres optional in dev)
+npm run dev --workspace=@mine-os/api   # http://localhost:8787
 ```
 
-`npm run build:pages` writes `dist/`, copies `dist/index.html` to `dist/404.html` and adds `.nojekyll` for GitHub Pages. `npm run build:publish` builds directly into `docs/` with the same Pages base and fallback. The committed `docs/` folder is the published build.
+Configuration: see [.env.example](./.env.example) (SPA) and
+[apps/api/.env.example](./apps/api/.env.example) (API). The SPA shows an
+explicit "not configured" state when `VITE_MINEOS_API_URL` is unset — it never
+falls back to mock data silently.
+
+## Deployment (on-premises mining site)
+
+```bash
+cp .env.production.example .env.production    # or let the installer generate secrets
+deploy/install.sh                             # validates host, builds, migrates, starts
+```
+
+Then open `http://<server-ip>:8080/`. Day-2 operations:
+
+```bash
+deploy/upgrade.sh      # pre-upgrade backup, rollback tagging, health gate
+deploy/rollback.sh     # restore the previous images
+deploy/backup.sh       # compressed dump + SHA-256 checksum
+deploy/restore.sh <dump> --yes
+deploy/uninstall.sh    # keeps data unless --purge-data
+```
+
+Full guides: [docs/deployment](./docs/deployment) · [docs/operations](./docs/operations).
 
 ## Verification
 
 ```bash
-npm run typecheck    # strict TS, no unused locals
-npm run build
-npm run test         # analytical and cross-system Vitest fixtures
-npx playwright install chromium
-npm run test:e2e     # Playwright
+npm run typecheck                              # strict TS (SPA, API, core-runtime)
+npx vitest run                                 # frontend suite (156 tests)
+npm test --workspace=@mine-os/api               # API contract suite (+ Postgres integration when MINEOS_TEST_DATABASE_URL is set)
+npm run build                                  # production SPA build
+node scripts/release-gate.mjs                   # full release gate (all of the above + compose config, script syntax, security ceilings, docs)
 ```
+
+Executed drills and their evidence live in `docs/releases/` and
+`docs/operations/` (backup/restore, power-loss recovery, gateway outage,
+TLS certificate validation, disk exhaustion, telemetry resilience).
+The browser E2E suite (`npm run test:e2e`) remains partially unstable under
+sustained load and is tracked openly in the acceptance matrix.
+
+## Engineering documentation
+
+- [Release report and acceptance matrix](./docs/releases)
+- [Architecture, installation, network/security, sizing](./docs/deployment)
+- [Runbook, incident response, backup/DR, control modes](./docs/operations)
+- [Backend audit and remediation](./docs/backend/BACKEND-AUDIT-AND-REMEDIATION.md)
+- [Mining problems research](./docs/research/MINING-PROBLEMS-AND-MINEOS.md)
+- [Engineering audit and verification](./ENGINEERING-AUDIT.md) · [proof coverage](./ENGINEERING-PROOF-COVERAGE.md)
+
+## Stack
+
+**Frontend:** React 18 · TypeScript 5.7 · Vite 5 · Tailwind 3 · Zustand 5 ·
+React Router 6 · ECharts 5 · `@xyflow/react` 12 · Framer Motion 11 · Vitest · Playwright
+**Backend:** Node 22 · Fastify 5 · Zod · PostgreSQL 16 (`pg`) · Temporal client · nginx 1.27
+
+## Demonstration boundaries and honest limits
+
+- The Kestrel Ridge site is fictional; geometry and nameplate values are synthetic. Demo data is labelled as such in the UI.
+- No functional-safety, cyber-security or regulatory certification is claimed. This is not a validated safety system.
+- Device control is **gateway-acknowledged only**: MINE OS distinguishes command issued → gateway acknowledged, but does not claim device feedback or verified physical state. Physical control requires site commissioning with interlocks and feedback proving.
+- Forecasts and simulation outputs are deterministic model results requiring engineering validation and field calibration.
+- ML components are advisory-only scaffolding; no trained artifacts are shipped.
+- The pilot release documentation records exactly what is tested, what needs customer infrastructure and what needs physical commissioning.
 
 ## License
 
-Demonstration code. No production warranty or operational fitness is implied.
+Demonstration and pilot code. No production warranty or operational fitness is
+implied; deployment requires the site commissioning described in the
+deployment documentation.
