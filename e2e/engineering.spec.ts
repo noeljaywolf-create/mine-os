@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { settle } from './settle';
 
 test('water formula explains its terms and presents geometry without raw JSON', async ({ page }) => {
   await page.goto('/app/dewatering');
@@ -15,8 +16,10 @@ test('hydraulic condition changes shared flow, exposes basis, and preserves stat
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('/app/engineering');
   await page.getByRole('button', { name: 'Create editable branch' }).click();
+  await settle(page);
   const original = await page.getByTestId('pump-operating-flow').innerText();
   await page.getByLabel('Main diameter (m)', { exact: true }).press('Home');
+  await settle(page);
   await expect(page.getByTestId('pump-operating-flow')).not.toHaveText(original);
   const changed = await page.getByTestId('pump-operating-flow').innerText();
   await page.getByRole('button', { name: 'Show Engineering Basis', exact: true }).first().click();
@@ -24,6 +27,7 @@ test('hydraulic condition changes shared flow, exposes basis, and preserves stat
   await expect(page.getByRole('dialog')).toContainText('Validation status');
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'DeepWater', exact: true }).click();
+  await settle(page);
   await expect(page.getByTestId('pump-operating-flow')).toHaveText(changed);
   expect(errors).toEqual([]);
 });
@@ -67,10 +71,13 @@ test('primary ore route failure and alternate opening change actual constrained 
   await page.goto('/app/production');
   await page.getByRole('button', { name: 'Create material-handling branch' }).click();
   await page.getByRole('button', { name: 'North primary ore route: available', exact: true }).click();
+  await settle(page);
   await expect(page.getByTestId('route-flow-mat-north')).toHaveText('0.0 t/h');
   await page.getByRole('button', { name: 'Shared alternative crosscut: unavailable', exact: true }).click();
+  await settle(page);
   await expect(page.getByTestId('route-flow-mat-crosscut')).toHaveText('0.0 t/h');
   await page.getByRole('button', { name: 'Advance material simulation 1 h', exact: true }).click();
+  await settle(page);
   await expect(page.getByTestId('route-flow-mat-crosscut')).toHaveText('250.0 t/h');
   await page.getByRole('button', { name: 'Show Engineering Basis', exact: true }).first().click();
   await expect(page.getByRole('dialog')).toContainText('Edmonds');

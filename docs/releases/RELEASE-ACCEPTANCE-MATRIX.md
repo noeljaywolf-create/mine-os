@@ -22,12 +22,13 @@ Nothing unexecuted is marked PASS.
 | Gateway | Outage: no fake liveness, stale timestamps preserved | PASS | drill: lastSeen unchanged, observedAt preserved |
 | Gateway | Reconnect: backlog deduplicated, fresh accepted | PASS | drill: duplicates=2, rows unchanged, lastSeen advances |
 | Gateway | Invalid device rejected | PASS | 422, nothing written |
-| Disk | Disk exhaustion | BLOCKED | Not safe to fill the host disk; behaviour documented in KNOWN-LIMITATIONS |
+| Disk | Disk exhaustion | PARTIAL | Executed on an isolated 128 MB tmpfs Postgres: at 100% full, API reads and writes return structured 500s (the shared Postgres rate limiter writes on every request), telemetry is refused (never silently accepted), logs carry the Postgres error + reqId, `/ready` stays 200 (connection-only check). `TRUNCATE` of the filler failed at 100% full, so recovery required external capacity restoration and could not be demonstrated inside the fixed-size tmpfs. |
+| Gate | Automated release gate | PASS | `node scripts/release-gate.mjs` exit 0: typechecks, API + frontend tests, SPA/API builds, compose config, bash syntax, advisory/scan ceilings, documentation presence |
 | TLS | Untrusted certificate denied | PASS | drill case 1 |
 | TLS | Trusted valid certificate accepted (replacement/recovery) | PASS | drill case 2 |
 | TLS | Expired certificate denied even when trusted | PASS | drill case 3 |
 | TLS | Hostname mismatch denied | PASS | drill case 4 |
-| E2E | Packaged-stack Playwright suite | PARTIAL | Runs execute against :18080; results are flaky under full-suite load (27/28 and 22/28 in full runs; 23/24 in a four-spec rerun; the one recurring failure, operations-desk "overview and controls are clearly separated", passes when its spec or the test runs individually) |
+| E2E | Packaged-stack Playwright suite | PARTIAL | Root cause fixed for the tab race (`settle()` waits on the app's real pending-calculation state); after the fix the full suite yields 25–26/28, with only the analysis-heavy forecast tests still intermittent under sustained load (they pass when run individually). Not yet a green gate. |
 | Security | SBOM generated | PASS | `docs/releases/SBOM.cdx.json` (542 components) |
 | Security | Container image scan | PASS (findings recorded) | Scout SARIF in `docs/releases/`; triage in the release report |
 | Security | Dependency audit | PASS (findings recorded) | 4 prod advisories requiring majors |

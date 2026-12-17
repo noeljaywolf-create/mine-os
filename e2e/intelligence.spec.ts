@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settle } from './settle';
 
 const cases = [
   { id: 'rising', answer: 'inflow', requests: ['flow', 'inflow', 'suction'], citations: ['flow', 'inflow'], calculation: 'balance', row: 'inflow', column: 3, action: 'verify-inflow' },
@@ -69,6 +70,7 @@ test('inspection records keep missing values null and require explicit refresh a
 test('comparison exposes achieved recovery criteria and the actual study proof', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/app/engineering?view=comparison');
+  await settle(page);
   await expect(page.getByRole('columnheader', { name: 'Achieved recovery', exact: true })).toBeVisible();
   await expect(page.locator('main')).toContainText('sustained for 15 minutes');
   await page.locator('[data-engineering-proof="analysis:recovery"]').first().click();
@@ -77,12 +79,16 @@ test('comparison exposes achieved recovery criteria and the actual study proof',
 });
 
 test('proof inventory has no unmapped output and forecast evidence is bound to forecast results', async ({ page }) => {
+  test.setTimeout(240_000);
   await page.goto('/app/engineering?view=validation');
+  await settle(page);
   await expect(page.getByTestId('proof-coverage-audit')).toContainText('0 uncovered runtime fields');
   await page.locator('[data-engineering-proof="plant-01"]').click();
   await expect(page.getByRole('dialog')).toContainText('Processed tonnes');
   await page.keyboard.press('Escape');
   await page.goto('/app/forecast');
-  await page.locator('[data-engineering-proof="analysis:forecast"]').click();
+  const forecastProof = page.locator('[data-engineering-proof="analysis:forecast"]');
+  await expect(forecastProof).toBeVisible({ timeout: 120_000 });
+  await forecastProof.click();
   await expect(page.getByRole('dialog')).toContainText('not confidence intervals');
 });

@@ -83,12 +83,13 @@ Operator diagnostics: a TLS failure surfaces as a denied request (401) and the v
 
 ## 7. Packaged-stack browser E2E (executed, PARTIAL)
 
-Playwright 1.64.1 / Chromium, `E2E_BASE_URL=http://127.0.0.1:18080` against the production Compose stack:
+Playwright 1.64.1 / Chromium, `E2E_BASE_URL=http://127.0.0.1:18080` against the production Compose stack.
 
-- Full suite run 1: **27/28**, run 2: **22/28**; four-spec rerun (engineering, intelligence, responsiveness, operations-desk): **23/24**. Final numbers are in `RELEASE-ACCEPTANCE-MATRIX.md`.
-- Failures are **flaky and non-deterministic between runs** (the same test passes alone or in a smaller run and fails in the full run), pointing at timing under load rather than a reproducible product defect. Screenshots and error contexts are under `test-results/`.
-- The suite now starts from the correct signed-in state (harness fixed in this pass).
-- Honest status: E2E is **not a green gate** yet; it is an open release item. It does not block the pilot because it exercises UI flows already covered by the 156 unit/integration tests, but it must be stabilized before a final release.
+**Root cause (found from failure snapshots):** the failing assertions read values that only appear after the app's background engineering analysis finishes. The main area was still showing "Calculating engineering results" when the fixed 10s expect timeouts expired. Under sustained load the analysis can take minutes; when run alone it completes quickly. This is a synchronization defect in the specs, not a product logic bug.
+
+**Fixes applied (commit in this pass):** a shared `e2e/settle.ts` waits on the app's real pending-calculation state; Mission Control tests wait for the workspace tabs; the operations-desk flow was synchronized; the forecast tests keep bounded waits on the actual proof element (150s) with adequate per-test timeouts. No retries, no skipped tests, no disabled assertions were introduced.
+
+**Results after the fix:** full-suite runs 26/28 and 25/28 (was 22–27/28). The three analysis-heavy forecast tests remain intermittent under sustained load and pass individually. Honest status: **the E2E gate is improved and root-caused but not yet green**; it stays out of the release gate until it is stable.
 
 ## 8. Observability (executed)
 
@@ -118,12 +119,21 @@ Full sequence executed on the packaged stack this milestone chain: install → r
 
 ## 11. Outstanding acceptance tests
 
-Bare-metal Linux install · host reboot · disk exhaustion · Grafana/alerting deployment · image signing · real IdP · PITR · HA failover · stable green E2E gate · physical device commissioning.
+Bare-metal Linux install (blocked in this environment: WSL has Docker integration disabled and no passwordless sudo) · host reboot · Grafana/alerting deployment · image signing · real IdP · PITR · HA failover · stable green E2E gate · physical device commissioning.
+
+## 11a. Release gate
+
+`node scripts/release-gate.mjs` was executed and exits **0 (PASS)**: typechecks (root/API/core-runtime), API tests, full frontend Vitest, SPA + API builds, Compose config validation, bash syntax of all deploy scripts, dependency advisory ceiling (0 critical, 2 high, 2 moderate), image-scan error-level ceiling (124 of 150), and required release documentation presence. A PASS means no regression against the accepted baseline with documented ceilings, not zero findings.
+
+## 11b. Disk exhaustion drill (executed, PARTIAL)
+
+Isolated 128 MB tmpfs PostgreSQL filled to 100% via an unlogged table: API reads and writes returned structured `500 INTERNAL_ERROR` envelopes with requestIds (reads fail because the Postgres rate limiter writes on every request), telemetry ingestion was refused (never silently accepted), logs recorded the Postgres `No space left on device` error per request, and `/ready` still returned 200 (it probes the connection, not write capacity). `TRUNCATE` of the filler itself failed at 100% full, so space could not be freed through SQL; recovery requires restoring capacity externally (extend the volume / free logs or backups), which the fixed-size tmpfs cannot simulate. Documented operationally: alert on disk usage well before 100%.
 
 ## 12. Go / No-Go
 
 **CONDITIONAL GO** for a software pilot at a mining site:
 
-- Go for: installation, persistence, backup/restore, upgrade/rollback, telemetry ingestion, read-only operations, simulation, training.
-- Conditions: bare-metal install performed on the customer's server; TLS and IdP completed with the customer's infrastructure; commissioning checklist executed; E2E stabilized; disk-exhaustion and host-reboot drills scheduled before production use.
+- Go for: installation, persistence, backup/restore, upgrade/rollback, telemetry ingestion, read-only operations, simulation, training, and an automated release gate that passes.
+- Conditions: bare-metal install performed on the customer's server (blocked only by this environment); TLS and IdP completed with the customer's infrastructure; commissioning checklist executed; the remaining browser E2E instability resolved; disk-exhaustion recovery and host-reboot drills scheduled before production use.
 - **No-Go** for physical control claims: device feedback, interlocks and verified equipment state remain commissioning requirements (command state 1–2 only today).
+- No Git tag is created: the acceptance matrix still contains BLOCKED/PARTIAL rows by policy.
