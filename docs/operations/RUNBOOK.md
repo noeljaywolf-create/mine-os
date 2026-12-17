@@ -85,7 +85,8 @@ root cause, follow-ups.
 
 | Symptom | Likely cause | First response |
 |---|---|---|
-| `/ready` 503, `storeReachable:false` | Postgres down or unreachable | Check DB service/disk; restore service; verify data integrity, then restart API if needed. |
+| `/ready` 503, `connectivity:false` | Postgres down or unreachable | Check DB service/disk; restore service; verify data integrity, then restart API if needed. |
+| `/ready` 200 `degraded`, `write:false` | Storage exhausted / DB read-only | Free capacity externally (see INCIDENT-RESPONSE disk playbook); reads remain available meanwhile. |
 | All requests 401 | IdP outage or key rotation | Check JWKS fetch errors in logs; verify `OIDC_ISSUER`; API keys still work as fallback if configured. |
 | Sudden 429 wave | Abuse, runaway client, or shared limiter contention | Inspect actor pattern; raise `RATE_LIMIT_PER_MIN` only with justification; block abusive keys. |
 | 5xx spike | Code bug, DB timeouts, pool exhaustion | Check API logs by `reqId`; DB timeouts (`PG_*_TIMEOUT_MS`) indicate slow queries/locks. |

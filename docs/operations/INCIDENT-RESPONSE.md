@@ -49,9 +49,12 @@ site emergency procedures always take precedence over software procedures._
 - After reconnection, verify that the gateway backlog is ingested once (duplicates counted).
 
 ### Disk exhaustion (Sev 2)
-- `df -h`; find growth: Docker logs (`docker system df`), backups, telemetry retention.
-- Free space: prune old backups carefully (keep the newest verified one), run the retention job, prune dangling images.
-- Postgres refuses writes when full; the API returns 5xx. After freeing space, verify `/ready` and that writes succeed.
+Symptoms (measured 2026-12-17): `/ready` returns `degraded` with `write:false` and a `writeError` such as `No space left on device`; authenticated **reads still work**; mutations and telemetry return `503 RATE_LIMIT_STORE_UNAVAILABLE` (fail-closed) or `500 INTERNAL_ERROR`; API logs carry the Postgres error per requestId.
+- Find the consumer: `docker system df`, `df -h`, backups, container logs.
+- **Free capacity externally** (extend the volume, delete old backups/logs). At 100% full you cannot free space through SQL: even `TRUNCATE` needs WAL space (proven in the drill).
+- Do not delete the Postgres data volume. Do not raise limits to "make it work".
+- After capacity is restored, verify: `/ready` shows `write:true`, a create succeeds, telemetry is accepted. Recovery is immediate (measured: ready + 201 right after the filler was removed).
+- Then prune: run the retention job, rotate logs, verify the next backup.
 
 ### Backup failure (Sev 3)
 - Check the backup log, disk space and DB reachability. Run `deploy/backup.sh` manually now. Never let the last good backup age past policy.

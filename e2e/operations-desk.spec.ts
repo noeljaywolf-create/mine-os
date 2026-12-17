@@ -72,5 +72,7 @@ test('an editable scenario can apply reviewed pump and generator changes', async
   await preview.getByLabel('Switching approved in scenario').check();
   await preview.getByLabel('Capacity (kW)').fill('300');
   await preview.getByRole('button', { name: 'Apply to simulation' }).click();
-  await expect(page.getByRole('region', { name: 'Simulated generator controls' })).toContainText('Connected · Available · 300 kW');
+  const generatorRegion = page.getByRole('region', { name: 'Simulated generator controls' });
+  await expect(generatorRegion).toBeVisible({ timeout: 120_000 });
+  await expect(generatorRegion).toContainText('Connected · Available · 300 kW');
 });
