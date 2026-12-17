@@ -13,6 +13,7 @@ import {
   type DeviceRecord,
   type IngestTelemetryResult,
   type InvestigationStatus,
+  type RepositoryHealthProbe,
   type TelemetrySample,
   type TelemetrySampleInput,
   type WorkflowOutboxClaim,
@@ -79,6 +80,39 @@ export class PostgresInvestigationRepository implements InvestigationRepository 
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Deep readiness probe. Connectivity = SELECT 1; read = a real table read;
+   * write = a TEMP table round-trip (temp relations live in the data
+   * filesystem, so a full disk fails it). Storage size is informational; the
+   * capacity itself belongs to the host and is alerted via node_exporter.
+   */
+  async healthProbe(): Promise<RepositoryHealthProbe> {
+    const started = Date.now();
+    const probe: RepositoryHealthProbe = { connectivity: false, read: false, write: false, databaseSizeBytes: null, latencyMs: 0 };
+    try {
+      await this.pool.query('SELECT 1');
+      probe.connectivity = true;
+    } catch { /* connectivity stays false */ }
+    if (probe.connectivity) {
+      try {
+        await this.pool.query('SELECT 1 FROM sites LIMIT 1');
+        probe.read = true;
+      } catch { /* read failed (e.g. missing schema) */ }
+      try {
+        const size = await this.pool.query<{ size: string }>('SELECT pg_database_size(current_database())::text AS size');
+        probe.databaseSizeBytes = Number(size.rows[0]?.size ?? 0) || null;
+      } catch { /* size is informational only */ }
+      try {
+        await this.pool.query('CREATE TEMP TABLE _mineos_rw_probe (x int); INSERT INTO _mineos_rw_probe VALUES (1); DROP TABLE _mineos_rw_probe;');
+        probe.write = true;
+      } catch (err) {
+        probe.writeError = err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200);
+      }
+    }
+    probe.latencyMs = Date.now() - started;
+    return probe;
   }
 
   async close(): Promise<void> {

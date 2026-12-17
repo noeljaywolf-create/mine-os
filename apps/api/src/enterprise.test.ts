@@ -7,8 +7,10 @@ import { hashApiKey } from './auth.js';
 import { OidcVerifier } from './oidc.js';
 import { InMemoryRateLimiter } from './ratelimit.js';
 import { InMemoryInvestigationRepository } from './store.js';
+import type { RepositoryHealthProbe } from './store.js';
 import type { InvestigationWorkflowStarter } from './temporal.js';
 import { WorkflowRelay } from './workflowRelay.js';
+import { InMemoryRateLimiter, ResilientRateLimiter } from './ratelimit.js';
 
 // --- OIDC signing helpers (real RSA keys, real JWTs) ---
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -90,8 +92,11 @@ test('OIDC: ready endpoint reports oidc auth and reachable store', async () => {
   const ready = await app.inject({ method: 'GET', url: '/ready' });
   assert.equal(ready.statusCode, 200);
   assert.equal(ready.json().authConfigured, true);
+  assert.equal(ready.json().checks.connectivity, true);
+  assert.equal(ready.json().checks.read, true);
+  assert.equal(ready.json().checks.write, true);
+  assert.equal(ready.json().status, 'ready');
   assert.deepEqual(ready.json().authMethods, ['oidc']);
-  assert.equal(ready.json().checks.storeReachable, true);
   assert.equal(ready.json().devFallback, false);
   await app.close();
 });
@@ -248,6 +253,78 @@ test('device registry + telemetry ingestion: site isolation, duplicate protectio
   const devices = await app.inject({ method: 'GET', url: '/devices', headers });
   assert.equal(devices.json().total, 1);
   await app.close();
+});
+
+test('readiness distinguishes connectivity, read and write capability (degraded on write failure)', async () => {
+  // A repository whose reads work but whose writes fail = storage exhaustion.
+  class WriteFailingRepository extends InMemoryInvestigationRepository {
+    async healthProbe(): Promise<RepositoryHealthProbe> {
+      return { connectivity: true, read: true, write: false, databaseSizeBytes: 12345, latencyMs: 7, writeError: 'No space left on device' };
+    }
+  }
+  const degraded = buildApp({ repository: new WriteFailingRepository(), production: true, apiKeys: [{ id: 'v', keyHash: hashApiKey('viewer-secret'), role: 'viewer', sites: ['site-a'] }] });
+  const res = await degraded.inject({ method: 'GET', url: '/ready' });
+  assert.equal(res.statusCode, 200, 'reads remain available: degraded, not not_ready');
+  assert.equal(res.json().status, 'degraded');
+  assert.equal(res.json().checks.connectivity, true);
+  assert.equal(res.json().checks.write, false);
+  assert.match(res.json().checks.writeError, /No space left/);
+  await degraded.close();
+
+  class UnreachableRepository extends InMemoryInvestigationRepository {
+    async healthProbe(): Promise<RepositoryHealthProbe> {
+      return { connectivity: false, read: false, write: false, databaseSizeBytes: null, latencyMs: 5000 };
+    }
+  }
+  const down = buildApp({ repository: new UnreachableRepository(), production: true, apiKeys: [{ id: 'v', keyHash: hashApiKey('viewer-secret'), role: 'viewer', sites: ['site-a'] }] });
+  const downRes = await down.inject({ method: 'GET', url: '/ready' });
+  assert.equal(downRes.statusCode, 503);
+  assert.equal(downRes.json().status, 'not_ready');
+  // Liveness never depends on the database.
+  const health = await down.inject({ method: 'GET', url: '/health' });
+  assert.equal(health.statusCode, 200);
+  await down.close();
+});
+
+test('degraded limiter store: reads continue under fallback, state-changing requests fail closed', async () => {
+  const brokenPrimary = {
+    kind: 'broken-postgres',
+    consume: async (): Promise<{ allowed: boolean; retryAfterMs: number }> => { throw new Error('disk full'); },
+  };
+  const limiter = new ResilientRateLimiter(brokenPrimary, () => undefined);
+  const logs: string[] = [];
+  void logs;
+  const keys = [{ id: 'op-1', keyHash: hashApiKey('operator-secret'), role: 'operator' as const, sites: ['site-a'] }];
+  const headers = { authorization: 'Bearer operator-secret', 'x-site-id': 'site-a' };
+  const app = buildApp({ apiKeys: keys, production: true, rateLimiter: limiter });
+
+  const read = await app.inject({ method: 'GET', url: '/investigations', headers });
+  assert.equal(read.statusCode, 200, 'reads must not be disabled by limiter-store exhaustion');
+  const write = await app.inject({ method: 'POST', url: '/investigations', headers, payload: validBody });
+  assert.equal(write.statusCode, 503);
+  assert.equal(write.json().error.code, 'RATE_LIMIT_STORE_UNAVAILABLE');
+  assert.equal(limiter.health().degraded, true);
+  await app.close();
+
+  // Recovery: the same limiter returns to distributed limiting automatically.
+  let failing = true;
+  const flakyPrimary = {
+    kind: 'flaky-postgres',
+    consume: async () => { if (failing) throw new Error('disk full'); return { allowed: true, retryAfterMs: 0 }; },
+  };
+  const recovering = new ResilientRateLimiter(flakyPrimary, () => undefined);
+  assert.equal((await recovering.consume('k', 10, 60000)).degraded, true);
+  failing = false;
+  const after = await recovering.consume('k', 10, 60000);
+  assert.equal(after.degraded, undefined);
+  assert.equal(recovering.health().degraded, false);
+
+  // Fallback still enforces its own limit during degradation.
+  const memoryFallback = new ResilientRateLimiter(brokenPrimary, () => undefined);
+  const results = [];
+  for (let i = 0; i < 4; i++) results.push(await memoryFallback.consume('actor-x', 2, 60000));
+  assert.deepEqual(results.map((r) => r.allowed), [true, true, false, false]);
+  assert.ok(results.every((r) => r.degraded === true));
 });
 
 test('sites discovery: returns only sites the principal may access (allowlist, all-sites, none)', async () => {

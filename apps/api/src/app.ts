@@ -4,8 +4,7 @@ import { z } from 'zod';
 import { actorCanAccessSite, authenticate, roleAtLeast, type Actor, type ApiKeyRecord } from './auth.js';
 import { MetricsRegistry } from './metrics.js';
 import { looksLikeJwt, OidcVerifier } from './oidc.js';
-import { InMemoryRateLimiter, type RateLimiter } from './ratelimit.js';
-import {
+import { InMemoryRateLimiter, type RateLimiter } from './ratelimit.js';import {
   InMemoryInvestigationRepository,
   STATUS_TRANSITIONS,
   type InvestigationRepository,
@@ -198,6 +197,15 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
       fail(reply, 429, 'RATE_LIMITED', 'Rate limit exceeded');
       return false;
     }
+    if (rl.degraded && req.method !== 'GET' && req.method !== 'HEAD') {
+      // Shared limiter store unavailable: reads stay available under the
+      // per-instance fallback, but state-changing operations (creates,
+      // transitions, approvals, admin, telemetry writes) fail closed.
+      await audit(req, 'rate_limit', 'store-unavailable', null);
+      reply.header('retry-after', '30');
+      fail(reply, 503, 'RATE_LIMIT_STORE_UNAVAILABLE', 'The shared rate-limit store is unavailable; state-changing requests are refused (fail-closed). Read-only requests continue under per-instance limits.');
+      return false;
+    }
     return true;
   }
 
@@ -224,22 +232,37 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   app.get('/health', async () => ({ status: 'ok', service: 'mine-os-api' }));
 
   app.get('/ready', async (_req, reply) => {
-    const pingStarted = Date.now();
-    const storeOk = await repo.ping();
+    const probe = await repo.healthProbe();
+    const limiterHealth = rateLimiter.health?.() ?? { degraded: false, lastErrorAtMs: null, failuresSinceRecovery: 0 };
+    // Distinguish dependency states for operators:
+    //  - not_ready : cannot serve (connectivity/read failure) -> HTTP 503
+    //  - degraded  : reads work but writes fail (e.g. storage exhausted) -> HTTP 200,
+    //                because read-only operation is still valuable; alerts cover writes.
+    //  - ready     : all capabilities present.
+    const status = !probe.connectivity || !probe.read ? 'not_ready' : !probe.write ? 'degraded' : 'ready';
+    metrics.setGauge('mineos_dependency_up', { component: 'database' }, probe.connectivity ? 1 : 0);
+    metrics.setGauge('mineos_dependency_up', { component: 'database_write' }, probe.write ? 1 : 0);
+    metrics.setGauge('mineos_dependency_up', { component: 'rate_limiter_store' }, limiterHealth.degraded ? 0 : 1);
+    metrics.setGauge('mineos_ready_status', { status }, status === 'ready' ? 1 : status === 'degraded' ? 2 : 0);
     const body = {
-      status: storeOk ? 'ready' : 'not_ready',
+      status,
       checks: {
+        connectivity: probe.connectivity,
+        read: probe.read,
+        write: probe.write,
+        ...(probe.writeError ? { writeError: probe.writeError } : {}),
+        storage: { databaseSizeBytes: probe.databaseSizeBytes, note: 'database size only; host disk capacity is alerted via node_exporter' },
+        probeLatencyMs: probe.latencyMs,
         store: repo.kind === 'postgres' ? 'postgres' : 'in-memory (non-durable, development)',
-        storeReachable: storeOk,
-        storeLatencyMs: Date.now() - pingStarted,
-        rateLimiter: rateLimiter.kind,
+        rateLimiter: { kind: rateLimiter.kind, degraded: limiterHealth.degraded, lastErrorAtMs: limiterHealth.lastErrorAtMs },
+        temporal: { configured: temporal != null },
       },
       authConfigured: keys.length > 0 || oidc != null,
       authMethods: [...(oidc ? ['oidc'] : []), ...(keys.length > 0 ? ['api-key'] : [])],
       devFallback: keys.length === 0 && oidc == null && !production,
       temporalConfigured: temporal != null,
     };
-    return reply.code(storeOk ? 200 : 503).send(body);
+    return reply.code(probe.connectivity && probe.read ? 200 : 503).send(body);
   });
 
   const guard = async (req: FastifyRequest, reply: FastifyReply) => { await requireAuth(req, reply); };

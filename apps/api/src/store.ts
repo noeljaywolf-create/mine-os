@@ -111,6 +111,18 @@ export interface IngestTelemetryResult {
   rejected: Array<{ deviceId: string; reason: string }>;
 }
 
+/** Deep health probe: separates connectivity from read/write capability and reports storage. */
+export interface RepositoryHealthProbe {
+  connectivity: boolean;
+  read: boolean;
+  write: boolean;
+  /** Bytes used by the current database, when the backend can report it. */
+  databaseSizeBytes: number | null;
+  latencyMs: number;
+  /** Sanitised error class for the write probe (never contains credentials). */
+  writeError?: string;
+}
+
 export interface WorkflowStartPayload {
   investigationId: string;
   siteId: string;
@@ -132,6 +144,8 @@ export interface WorkflowOutboxClaim {
 export interface InvestigationRepository {
   readonly kind: 'memory' | 'postgres';
   ping(): Promise<boolean>;
+  /** Deep probe used by /ready: connectivity, read, write, storage size. Must never throw. */
+  healthProbe(): Promise<RepositoryHealthProbe>;
   /**
    * Sites visible to a principal. `accessibleSiteIds === null` means the
    * principal may access all sites; otherwise ONLY those ids are returned
@@ -198,6 +212,10 @@ export class InMemoryInvestigationRepository implements InvestigationRepository 
 
   async ping(): Promise<boolean> { return true; }
   async close(): Promise<void> { /* nothing to release */ }
+
+  async healthProbe(): Promise<RepositoryHealthProbe> {
+    return { connectivity: true, read: true, write: true, databaseSizeBytes: null, latencyMs: 0 };
+  }
 
   async listSites(accessibleSiteIds: string[] | null): Promise<SiteSummary[]> {
     const known = new Map<string, SiteSummary>();

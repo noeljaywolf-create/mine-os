@@ -2,22 +2,35 @@ import type { Pool } from 'pg';
 
 /**
  * Fixed-window rate limiting behind a shared-store seam.
- * - InMemoryRateLimiter: single-process development/tests.
- * - PostgresRateLimiter: production. The counter lives in the `rate_windows`
- *   table and is incremented with a single atomic upsert, so the limit holds
- *   across API instances (multi-instance safe). Rows older than the window
- *   are reset in place by the same statement; a periodic DELETE is left to
- *   operations/retention jobs.
+ * - InMemoryRateLimiter: single-process development/tests/single-instance sites.
+ * - PostgresRateLimiter: production shared counter (`rate_windows`), atomic
+ *   upsert so limits hold across API instances.
+ * - ResilientRateLimiter: wraps a primary limiter with a bounded in-memory
+ *   fallback. If the shared store fails (e.g. database storage exhausted),
+ *   requests are still limited per instance instead of becoming unavailable.
+ *   The result is flagged `degraded` so the caller can apply an
+ *   endpoint-sensitivity policy (reads may continue; state-changing operations
+ *   fail closed). This is fail-SAFE with visible degradation, never silent
+ *   fail-open.
  */
 
 export interface RateLimitResult {
   allowed: boolean;
   retryAfterMs: number;
+  /** True when the shared store failed and the per-instance fallback decided. */
+  degraded?: boolean;
+}
+
+export interface RateLimiterHealth {
+  degraded: boolean;
+  lastErrorAtMs: number | null;
+  failuresSinceRecovery: number;
 }
 
 export interface RateLimiter {
-  readonly kind: 'memory' | 'postgres';
+  readonly kind: string;
   consume(key: string, limitPerWindow: number, windowMs: number): Promise<RateLimitResult>;
+  health?(): RateLimiterHealth;
 }
 
 export class InMemoryRateLimiter implements RateLimiter {
@@ -61,5 +74,45 @@ export class PostgresRateLimiter implements RateLimiter {
       return { allowed: false, retryAfterMs: Math.max(1, windowStartMs + windowMs - now.getTime()) };
     }
     return { allowed: true, retryAfterMs: 0 };
+  }
+}
+
+export class ResilientRateLimiter implements RateLimiter {
+  readonly kind: string;
+  private readonly fallback = new InMemoryRateLimiter();
+  private degraded = false;
+  private lastErrorAtMs: number | null = null;
+  private lastLogAtMs = 0;
+  private failures = 0;
+
+  constructor(private readonly primary: RateLimiter, private readonly log: (message: string) => void = (m) => console.warn(m)) {
+    this.kind = `resilient(${primary.kind})`;
+  }
+
+  health(): RateLimiterHealth {
+    return { degraded: this.degraded, lastErrorAtMs: this.lastErrorAtMs, failuresSinceRecovery: this.failures };
+  }
+
+  async consume(key: string, limitPerWindow: number, windowMs: number): Promise<RateLimitResult> {
+    try {
+      const result = await this.primary.consume(key, limitPerWindow, windowMs);
+      if (this.degraded) {
+        this.degraded = false;
+        this.failures = 0;
+        this.log('[ratelimit] shared store recovered; back to distributed limiting.');
+      }
+      return result;
+    } catch (err) {
+      this.degraded = true;
+      this.failures += 1;
+      this.lastErrorAtMs = Date.now();
+      // Throttle the log to once per minute: an outage must not become a log flood.
+      if (Date.now() - this.lastLogAtMs > 60_000) {
+        this.lastLogAtMs = Date.now();
+        this.log(`[ratelimit] shared store unavailable (${err instanceof Error ? err.message : String(err)}); using per-instance in-memory limiting (degraded, failures=${this.failures}).`);
+      }
+      const local = await this.fallback.consume(key, limitPerWindow, windowMs);
+      return { ...local, degraded: true };
+    }
   }
 }

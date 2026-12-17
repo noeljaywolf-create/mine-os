@@ -8,6 +8,7 @@
  */
 export class MetricsRegistry {
   private counters = new Map<string, number>();
+  private gauges = new Map<string, number>();
   private latency = new Map<string, { count: number; sumMs: number; maxMs: number }>();
 
   record(method: string, route: string, status: number, durationMs: number): void {
@@ -18,6 +19,12 @@ export class MetricsRegistry {
     agg.sumMs += durationMs;
     agg.maxMs = Math.max(agg.maxMs, durationMs);
     this.latency.set(route, agg);
+  }
+
+  /** Set a gauge; `labels` is rendered as {k="v",...} (values are escaped). */
+  setGauge(name: string, labels: Record<string, string>, value: number): void {
+    const labelText = Object.entries(labels).map(([k, v]) => `${k}="${v.replace(/["\\\n]/g, '')}"`).join(',');
+    this.gauges.set(`${name}${labelText ? `{${labelText}}` : ''}`, value);
   }
 
   renderPrometheus(uptimeSeconds: number): string {
@@ -34,6 +41,10 @@ export class MetricsRegistry {
       lines.push(`mineos_http_request_duration_seconds_sum{route="${route}"} ${(agg.sumMs / 1000).toFixed(6)}`);
       lines.push(`mineos_http_request_duration_seconds_count{route="${route}"} ${agg.count}`);
       lines.push(`mineos_http_request_duration_seconds_max{route="${route}"} ${(agg.maxMs / 1000).toFixed(6)}`);
+    }
+    lines.push('# HELP mineos_dependency_up Dependency/subsystem availability (1 up, 0 down)', '# TYPE mineos_dependency_up gauge');
+    for (const [key, value] of [...this.gauges.entries()].sort()) {
+      lines.push(key.startsWith('mineos_dependency_up') ? `${key} ${value}` : `${key} ${value}`);
     }
     lines.push('# HELP mineos_uptime_seconds Process uptime', '# TYPE mineos_uptime_seconds gauge', `mineos_uptime_seconds ${Math.floor(uptimeSeconds)}`);
     return lines.join('\n') + '\n';

@@ -2,7 +2,7 @@ import { Pool } from 'pg';
 import { buildApp } from './app.js';
 import { parseApiKeysEnv } from './auth.js';
 import { OidcVerifier } from './oidc.js';
-import { InMemoryRateLimiter, PostgresRateLimiter, type RateLimiter } from './ratelimit.js';
+import { InMemoryRateLimiter, PostgresRateLimiter, ResilientRateLimiter, type RateLimiter } from './ratelimit.js';
 import { InMemoryInvestigationRepository, type InvestigationRepository } from './store.js';
 import { PostgresInvestigationRepository } from './store.postgres.js';
 import { TemporalInvestigationStarter } from './temporal.js';
@@ -50,7 +50,9 @@ if (databaseUrl) {
     console.warn('WARNING: RATE_LIMIT_STORE=memory — rate limits are per-process and NOT enforced across instances.');
     rateLimiter = new InMemoryRateLimiter();
   } else {
-    rateLimiter = new PostgresRateLimiter(pool);
+    // Degrades to per-instance limiting when the shared store is unavailable;
+    // state-changing requests then fail closed (see app.ts / docs).
+    rateLimiter = new ResilientRateLimiter(new PostgresRateLimiter(pool));
   }
   console.log(`Postgres repository configured (${new URL(databaseUrl).host}); rate limiter: ${rateLimiter.kind}.`);
 } else {
